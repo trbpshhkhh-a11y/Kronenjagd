@@ -4,7 +4,7 @@ import {
   createGameState, addPlayer, renamePlayer, startGame, GameError, viewForHost, viewForPlayer, fieldType, fieldsOfType,
   hostAction, CARDS, newDeck, GameState, Rng, endTurn, startMinigame, setConnected, GETRENNT_UEBERSPRINGEN_MS, SCHRITT_MS,
   relocateAllCrowns, freeCrownFields, drawCrownField, drawStartFields,
-  boardOhne, zugOptionen, autoPath, areNeighbors, alleKanten,
+  boardOhne, zugOptionen, autoPath, areNeighbors, alleKanten, playerById, erstePlaetze, startBonusRunde,
 } from '../src';
 import { chooseBarrikade } from '../src/mode2/bots';
 import { setup, advance } from './helpers';
@@ -74,6 +74,9 @@ function forcePos(s: GameState, pid: string, pos: number) {
 }
 function choose(s: GameState, pid: string, first: number, rng: Rng, t: { now: number }) {
   playerAction(s, pid, { t: 'direction', key: 'n' + first }, { rng, now: t.now });
+}
+function startBonusRundeFuerTest(s: GameState, rng: Rng, t: { now: number }) {
+  startBonusRunde(s, { rng, now: t.now });
 }
 function toTurnPhase(s: GameState, rng: Rng, t: { now: number }) {
   advance(s, rng, t, 30000);
@@ -371,28 +374,84 @@ describe('Ereigniskarten', () => {
     expect(s.phase.k).toBe('karteZiehen');
     return { s, rng, t, p };
   }
+  function forceCard(s: GameState, card: string) {
+    const idx = CARDS.indexOf(card as never);
+    s.cardDeck = { size: CARDS.length, remaining: [idx] };
+  }
+  /** Spieler, der dran ist, hat genau diese Karte auf der Hand (vor dem Würfeln) */
+  function mitKarte(card: string, seed = 5, extra: Record<string, unknown> = {}) {
+    const { s, rng, t } = setup(4, seed);
+    toTurnPhase(s, rng, t);
+    const p = currentPlayer(s)!;
+    s.crowns.forEach((c, i) => (c.field = [20, 22][i]));
+    s.barrikade = null;
+    p.hand = [{ id: 'k1', card: card as never, ...extra }];
+    return { s, rng, t, p };
+  }
+  function spielen(s: GameState, p: { id: string }, rng: Rng, t: { now: number }) {
+    playerAction(s, p.id, { t: 'karteSpielen', id: 'k1' }, { rng, now: t.now });
+  }
+  /** Nach der Karte würfelt derselbe Spieler – aber keine zweite Karte im selben Zug */
+  function wieder(s: GameState, p: { id: string }) {
+    expect(s.phase.k).toBe('wuerfeln');
+    expect(currentPlayer(s)!.id).toBe(p.id);
+    expect(viewForHost(s, 0).kartenGespielt).toBe(true);
+  }
+
+  it('Ereignisfeld: Karte kommt verdeckt auf die Hand, danach ist der Nächste dran', () => {
+    const { s, rng, t, p } = toCard();
+    forceCard(s, 'krone');
+    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+    expect(s.phase.k).toBe('karteGezogen');
+    expect(p.hand.map((k) => k.card)).toEqual(['krone']);
+    expect(p.kronen).toBe(0);
+    // nur der Spieler selbst sieht die Karte
+    expect(viewForPlayer(s, p.id, t.now)!.hand.map((k) => k.card)).toEqual(['krone']);
+    const other = s.players.find((x) => x.id !== p.id)!;
+    const vo = viewForPlayer(s, other.id, t.now)!;
+    expect(vo.hand).toEqual([]);
+    expect(vo.players.find((x) => x.id === p.id)!.karten).toBe(1);
+    expect(JSON.stringify(vo)).not.toContain('"krone"');
+    expect(JSON.stringify(viewForHost(s, t.now))).not.toContain('"krone"');
+    advance(s, rng, t, 4000);
+    expect(currentPlayer(s)!.id).not.toBe(p.id);
+    expect(p.hand).toHaveLength(1);
+  });
   it('Stapel enthält jede Karte gleich oft (pro Durchlauf jede genau einmal)', () => {
     const { s, rng, t, p } = toCard();
-    const seen: string[] = [];
     const n = CARDS.length;
     for (let i = 0; i < 3 * n; i++) {
       s.phase = { k: 'karteZiehen', until: t.now + 1000 };
       s.turn = s.order.indexOf(p.id);
       playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
-      const ph = s.phase as any;
-      if (ph.k === 'karte') seen.push(ph.card);
     }
+    const seen = p.hand.map((k) => k.card);
     for (let r = 0; r < 3; r++) expect(new Set(seen.slice(r * n, r * n + n)).size).toBe(n);
-    expect(CARDS).toHaveLength(7);
+    expect(CARDS).toHaveLength(8);
   });
-  function forceCard(s: GameState, card: string) {
-    const idx = CARDS.indexOf(card as never);
-    s.cardDeck = { size: CARDS.length, remaining: [idx] };
-  }
-  it('Spielertausch tauscht Positionen ohne Kronen einzusammeln', () => {
-    const { s, rng, t, p } = toCard();
-    forceCard(s, 'tausch');
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+  it('Ausspielen nur vor dem Würfeln, nur im eigenen Zug, nur eine Karte pro Zug', () => {
+    const { s, rng, t, p } = mitKarte('krone');
+    p.hand.push({ id: 'k2', card: 'krone' });
+    const other = s.players.find((x) => x.id !== p.id)!;
+    other.hand = [{ id: 'k9', card: 'krone' }];
+    expect(() => playerAction(s, other.id, { t: 'karteSpielen', id: 'k9' }, { rng, now: t.now })).toThrow(GameError);
+    expect(() => playerAction(s, p.id, { t: 'karteSpielen', id: 'k9' }, { rng, now: t.now })).toThrow(GameError);
+    spielen(s, p, rng, t);
+    expect(s.phase).toMatchObject({ k: 'karte', card: 'krone', stage: 'zeigen', ausHand: true });
+    expect(p.hand.map((k) => k.id)).toEqual(['k2']);
+    advance(s, rng, t, 6000);
+    expect(p.kronen).toBe(1);
+    wieder(s, p);
+    expect(() => playerAction(s, p.id, { t: 'karteSpielen', id: 'k2' }, { rng, now: t.now })).toThrow(/nur eine Karte/);
+    rollWith(s, t, 3);
+    expect(s.phase.k).toBe('gewuerfelt');
+    expect(() => playerAction(s, p.id, { t: 'karteSpielen', id: 'k2' }, { rng, now: t.now })).toThrow(GameError);
+  });
+  it('Spielertausch (Karte): Positionen tauschen ohne Kronen, danach würfeln', () => {
+    const { s, rng, t, p } = mitKarte('tausch');
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
+    expect(s.phase).toMatchObject({ k: 'karte', card: 'tausch', stage: 'wahl' });
     const other = s.players.find((x) => x.id !== p.id)!;
     s.crowns[0].field = other.pos;
     const [a, b] = [p.pos, other.pos];
@@ -400,29 +459,30 @@ describe('Ereigniskarten', () => {
     expect([p.pos, other.pos]).toEqual([b, a]);
     expect(p.kronen).toBe(0);
     advance(s, rng, t, 3000);
-    expect(currentPlayer(s)!.id).not.toBe(p.id);
+    wieder(s, p);
   });
   it('Tauschen ist freiwillig (Karte und gelbes Feld)', () => {
-    const { s, rng, t, p } = toCard();
-    forceCard(s, 'tausch');
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+    const { s, rng, t, p } = mitKarte('tausch');
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
     const pos = s.players.map((x) => x.pos);
     playerAction(s, p.id, { t: 'tauschWahl', target: null }, { rng, now: t.now });
     expect(s.players.map((x) => x.pos)).toEqual(pos);
     expect(s.phase).toMatchObject({ k: 'karte', stage: 'fertig', verzichtet: true });
     advance(s, rng, t, 3000);
-    expect(currentPlayer(s)!.id).not.toBe(p.id);
-    // gelbes Feld: ebenso verzichtbar
-    const q = currentPlayer(s)!;
+    wieder(s, p);
+    // gelbes Feld: ebenso verzichtbar, danach ist der Nächste dran
     s.phase = { k: 'karte', card: 'tausch', stage: 'wahl', until: t.now + 30000, feld: true };
-    playerAction(s, q.id, { t: 'tauschWahl', target: null }, { rng, now: t.now });
+    s.kartenZug = false;
+    playerAction(s, p.id, { t: 'tauschWahl', target: null }, { rng, now: t.now });
     expect(s.phase).toMatchObject({ stage: 'fertig', verzichtet: true });
+    advance(s, rng, t, 3000);
+    expect(currentPlayer(s)!.id).not.toBe(p.id);
   });
-  it('Barrikade: alte verschwindet beim Ziehen, neue wird zwischen zwei Nachbarfeldern gebaut', () => {
-    const { s, rng, t, p } = toCard();
+  it('Barrikade: alte verschwindet beim Ausspielen, neue wird zwischen zwei Nachbarfeldern gebaut', () => {
+    const { s, rng, t, p } = mitKarte('barrikade');
     s.barrikade = [30, 31];
-    forceCard(s, 'barrikade');
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+    spielen(s, p, rng, t);
     expect(s.barrikade).toBeNull();
     expect(s.phase).toMatchObject({ k: 'karte', card: 'barrikade', stage: 'zeigen' });
     // erst wird die Karte gezeigt, dann die Stelle gewählt
@@ -438,13 +498,12 @@ describe('Ereigniskarten', () => {
     expect(viewForHost(s, t.now).barrikade).toEqual([12, 13]);
     expect(viewForPlayer(s, other.id, t.now)!.barrikade).toEqual([12, 13]);
     advance(s, rng, t, 3000);
-    expect(currentPlayer(s)!.id).not.toBe(p.id);
+    wieder(s, p);
   });
   it('Barrikade ist freiwillig, ohne Wahl in der Zeit gibt es keine', () => {
-    const { s, rng, t, p } = toCard();
+    const { s, rng, t, p } = mitKarte('barrikade');
     s.barrikade = [30, 31];
-    forceCard(s, 'barrikade');
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+    spielen(s, p, rng, t);
     advance(s, rng, t, 3600);
     playerAction(s, p.id, { t: 'barrikade', kante: null }, { rng, now: t.now });
     expect(s.barrikade).toBeNull();
@@ -454,6 +513,18 @@ describe('Ereigniskarten', () => {
     advance(s, rng, t, 1500);
     expect(s.phase).toMatchObject({ stage: 'fertig', verzichtet: true });
     expect(s.barrikade).toBeNull();
+  });
+  it('Barrikade steht zu Spielbeginn schon zufällig auf dem Brett (nicht an Figuren oder Kronen)', () => {
+    const lagen = new Set<string>();
+    for (let seed = 1; seed < 40; seed++) {
+      const { s } = setup(4, seed);
+      const k = s.barrikade!;
+      expect(k).not.toBeNull();
+      expect(areNeighbors(k[0], k[1])).toBe(true);
+      for (const f of [...s.players.map((p) => p.pos), ...s.crowns.map((c) => c.field)]) expect(k).not.toContain(f);
+      lagen.add(k.join('-'));
+    }
+    expect(lagen.size).toBeGreaterThan(20);
   });
   it('An der Barrikade kommt niemand vorbei: nur Wege in die andere Richtung', () => {
     const { s, rng, t } = setup(3, 7);
@@ -485,6 +556,7 @@ describe('Ereigniskarten', () => {
     for (let seed = 1; seed < 30; seed++) {
       const { s, rng, t } = setup(4, seed);
       toTurnPhase(s, rng, t);
+      s.barrikade = null;
       const me = currentPlayer(s)!;
       const v = viewForPlayer(s, me.id, t.now)!;
       for (const lvl of ['leicht', 'mittel', 'schwer'] as const) {
@@ -496,64 +568,118 @@ describe('Ereigniskarten', () => {
     }
     expect(alleKanten()).toHaveLength(79);
   });
-  it('Feldersprung: nie aktuelles Feld, Krone am Ziel wird eingesammelt', () => {
+  it('Feldersprung: Zielfeld steht beim Ziehen fest (nie das eigene Feld), Krone am Ziel wird eingesammelt', () => {
     const { s, rng, t, p } = toCard();
     forceCard(s, 'sprung');
     playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
-    if (s.phase.k !== 'karte') throw new Error();
-    const ziel = s.phase.ziel!;
+    const ziel = p.hand[0].ziel!;
+    expect(ziel).toBeGreaterThan(0);
     expect(ziel).not.toBe(p.pos);
-    s.crowns[0].field = ziel;
-    s.crowns[0].value = 1;
-    advance(s, rng, t, 4000);
-    expect(p.pos).toBe(ziel);
-    expect(p.kronen).toBe(1);
+    // später ausspielen
+    const { s: s2, rng: r2, t: t2, p: p2 } = mitKarte('sprung', 5, { ziel: 40 });
+    s2.crowns[0].field = 40;
+    s2.crowns[0].value = 1;
+    spielen(s2, p2, r2, t2);
+    expect(s2.phase).toMatchObject({ k: 'karte', card: 'sprung', ziel: 40 });
+    advance(s2, r2, t2, 6000);
+    expect(p2.pos).toBe(40);
+    expect(p2.kronen).toBe(1);
+    wieder(s2, p2);
   });
-  it('2 Felder vor: geht 2 Felder in Laufrichtung, Krone unterwegs zählt, danach ist der Nächste dran', () => {
-    const { s, rng, t, p } = toCard();
-    expect(p.pos).toBe(7);
-    forceCard(s, '' + 'zweiVor');
-    s.crowns[0].field = 8;
+  it('2 Felder vor: Richtung frei wählbar, Krone unterwegs zählt, Zielfeld ohne Effekt, danach würfeln', () => {
+    const { s, rng, t, p } = mitKarte('zweiVor');
+    forcePos(s, p.id, 2);
+    s.crowns[0].field = 3;
     s.crowns[0].value = 1;
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
-    expect(s.phase).toMatchObject({ k: 'karte', card: 'zweiVor', stage: 'zeigen' });
-    advance(s, rng, t, 3600);
-    expect(s.phase.k).toBe('bewegen');
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
+    if (s.phase.k !== 'richtung') throw new Error('keine Richtungswahl');
+    expect(s.phase.karte).toBe(true);
+    expect(s.phase.options.map((o) => o.first).sort((a, b) => a - b)).toEqual([1, 3, 43]);
+    choose(s, p.id, 3, rng, t);
     advance(s, rng, t, 3000);
-    expect(p.pos).toBe(9);
+    expect(p.pos).toBe(4); // grünes +2-Feld – löst nichts aus
     expect(p.kronen).toBe(1);
-    expect(currentPlayer(s)!.id).not.toBe(p.id);
+    wieder(s, p);
   });
   it('Kronen neu platzieren', () => {
-    const { s, rng, t, p } = toCard();
-    forceCard(s, 'kronenNeu');
+    const { s, rng, t, p } = mitKarte('kronenNeu');
     const before = s.crowns.map((c) => c.field);
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
-    advance(s, rng, t, 4000);
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 6000);
     const after = s.crowns.map((c) => c.field);
     after.forEach((f) => expect(before).not.toContain(f));
     expect(after[0]).not.toBe(after[1]);
+    wieder(s, p);
   });
   it('1x Krone gibt einen Punkt, Kronen auf dem Brett bleiben', () => {
-    const { s, rng, t, p } = toCard();
-    forceCard(s, 'krone');
+    const { s, rng, t, p } = mitKarte('krone');
     const before = JSON.stringify(s.crowns);
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
-    advance(s, rng, t, 4000);
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 6000);
     expect(p.kronen).toBe(1);
     expect(JSON.stringify(s.crowns)).toBe(before);
   });
-  it('Spiel aussuchen startet das gewählte Spiel, Stapel bleibt unberührt', () => {
-    const { s, rng, t, p } = toCard();
-    forceCard(s, 'spielWahl');
+  it('Spiel aussuchen startet das gewählte Spiel; nach Minispiel und Bonusrunde würfelt der Kartenspieler', () => {
+    const { s, rng, t, p } = mitKarte('spielWahl');
     const deckBefore = JSON.stringify(s.gameDeck);
-    playerAction(s, p.id, { t: 'drawCard' }, { rng, now: t.now });
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
     playerAction(s, p.id, { t: 'spielWahl', game: 'schaetzen' }, { rng, now: t.now });
     expect(s.mini?.game).toBe('schaetzen');
     expect(s.mini?.chosenBy).toBe(p.id);
     expect(JSON.stringify(s.gameDeck)).toBe(deckBefore);
+    // Minispiel ohne Punkte beenden: keine Bonusfelder -> direkt zurück zum Kartenspieler
+    s.mini = null;
+    startBonusRundeFuerTest(s, rng, t);
+    wieder(s, p);
+    // mit Bonusfeldern: erst die Bonusrunde, dann würfelt der Kartenspieler
+    s.kartenZug = true;
+    s.players.forEach((x) => (x.bonus = 1));
+    startBonusRundeFuerTest(s, rng, t);
+    expect(s.bonusRunde).not.toBeNull();
+    for (let i = 0; i < 40 && s.bonusRunde; i++) {
+      const cur = currentPlayer(s)!;
+      if (s.phase.k === 'richtung') playerAction(s, cur.id, { t: 'direction', key: s.phase.options[0].key }, { rng, now: t.now });
+      advance(s, rng, t, 1500);
+    }
+    expect(s.bonusRunde).toBeNull();
+    expect(currentPlayer(s)!.id).toBe(p.id);
+    expect(s.phase.k).toBe('wuerfeln');
+  });
+  it('Aussetzen: der gewählte Mitspieler wird einmal übersprungen', () => {
+    const { s, rng, t, p } = mitKarte('aussetzen');
+    const next = s.order[(s.turn + 1) % s.order.length];
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
+    expect(s.phase).toMatchObject({ k: 'karte', card: 'aussetzen', stage: 'wahl' });
+    expect(() => playerAction(s, p.id, { t: 'aussetzenWahl', target: p.id }, { rng, now: t.now })).toThrow(GameError);
+    playerAction(s, p.id, { t: 'aussetzenWahl', target: next }, { rng, now: t.now });
+    expect(playerById(s, next)!.aussetzen).toBe(true);
+    expect(viewForHost(s, t.now).players.find((x) => x.id === next)!.aussetzen).toBe(true);
+    advance(s, rng, t, 3000);
+    wieder(s, p);
+    // Zug zu Ende: der Nächste setzt aus
+    endTurn(s, t.now);
+    expect(currentPlayer(s)!.id).toBe(s.order[(s.order.indexOf(p.id) + 2) % s.order.length]);
+    expect(playerById(s, next)!.aussetzen).toBe(false);
+    // nur einmal
+    for (let i = 0; i < 3; i++) endTurn(s, t.now);
+    expect(currentPlayer(s)!.id).toBe(next);
+  });
+  it('Aussetzen: läuft die Zeit ab, muss niemand aussetzen', () => {
+    const { s, rng, t, p } = mitKarte('aussetzen');
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500 + 31000);
+    expect(s.players.some((x) => x.aussetzen)).toBe(false);
+  });
+  it('Erster Platz: die meisten Bonusfelder, bei Gleichstand alle, ohne Punkte niemand', () => {
+    expect(erstePlaetze({ a: 3, b: 5, c: 1 })).toEqual(['b']);
+    expect(erstePlaetze({ a: 4, b: 4, c: 1 }).sort()).toEqual(['a', 'b']);
+    expect(erstePlaetze({ a: 0, b: 0 })).toEqual([]);
   });
 });
+
 
 describe('Minispiele & Ansichten', () => {
   function startMini(game: any, n = 4, seed = 11) {
@@ -778,7 +904,7 @@ describe('Minispiele & Ansichten', () => {
   });
 
   it('jedes Spiel läuft komplett durch (ohne Eingaben, nur Timer)', () => {
-    for (const game of ['game7', 'kopfrechnen', 'stirnraten', 'gegenstaende', 'slf', 'schaetzen', 'montagsmaler', 'zahlen', 'wissen', 'begriffe', 'flunker', 'huehner', 'flitzer', 'songs']) {
+    for (const game of ['game7', 'kopfrechnen', 'stirnraten', 'gegenstaende', 'slf', 'schaetzen', 'montagsmaler', 'zahlen', 'wissen', 'begriffe', 'flunker', 'huehner', 'flitzer']) {
       const { s, t, rng } = startMini(game, 5, 3);
       if (game === 'game7') hostAction(s, { t: 'beenden' }, { rng, now: t.now });
       advance(s, rng, t, 15 * 60 * 1000, 500);

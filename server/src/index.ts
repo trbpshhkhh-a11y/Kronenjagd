@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   ClientMessage, ServerMessage, viewForHost, viewForPlayer, startGame, updateSettings, renamePlayer, playerAction, hostAction,
-  tick, setConnected, GameError, cryptoRng, startMinigame, GameId, addBot, setBotLevel, canLead, removePlayer, realtimeTick, startBonusRunde, setAvatar, setEigeneLieder,
+  tick, setConnected, GameError, cryptoRng, startMinigame, GameId, addBot, setBotLevel, canLead, removePlayer, realtimeTick, startBonusRunde, setAvatar,
 } from '@kronen/shared';
 import { LobbyManager, Lobby, LobbyError } from './lobbies';
 
@@ -202,11 +202,6 @@ function handle(c: Conn, msg: ClientMessage) {
       }
       return broadcast(lobby, true);
     }
-    case 'eigeneLieder': {
-      const lobby = requireLeader(c);
-      setEigeneLieder(lobby.state, c.role === 'host' ? 'host' : String(c.playerId), Array.isArray(msg.lieder) ? msg.lieder : []);
-      return broadcast(lobby);
-    }
     case 'avatar': {
       const { lobby, playerId } = requirePlayer(c);
       setAvatar(lobby.state, playerId, msg.avatar);
@@ -270,6 +265,16 @@ function handle(c: Conn, msg: ClientMessage) {
         }
         return;
       }
+      if (act?.t === 'mini' && (act.a?.k === 'wurf' || act.a?.k === 'laden')) {
+        // Gänsejagd: Wurf sofort an alle anderen (Einschlag auf dem Hauptscreen, Punktestand)
+        const inner = lobby.state.mini?.inner;
+        const j = inner?.game === 'gaense' ? inner.jaeger[playerId] : undefined;
+        if (j && act.a.k === 'wurf' && j.wurf)
+          for (const o of conns)
+            if (o.lobby === lobby && o !== c)
+              send(o, { t: 'rt', d: { g: 'gj', id: playerId, ...j.wurf, punkte: j.punkte, s: now } });
+        return;
+      }
       if (act?.t === 'mini' && (act.a?.k === 'hop' || act.a?.k === 'raus')) {
         // Hühnerhüpfer: aktuellen Stand des Huhns sofort an alle anderen (Geister)
         const inner = lobby.state.mini?.inner;
@@ -293,8 +298,16 @@ function handle(c: Conn, msg: ClientMessage) {
     case 'debugPhase' as string: {
       if (process.env.KJ_DEBUG !== '1') throw new GameError('Unbekannte Nachricht');
       const lobby = requireLeader(c);
-      const d = msg as unknown as { card?: number; winner?: boolean; pos?: number; barrikade?: [number, number] | null };
+      const d = msg as unknown as { card?: number; winner?: boolean; pos?: number; barrikade?: [number, number] | null; hand?: string[] };
       if (d.barrikade !== undefined) lobby.state.barrikade = d.barrikade;
+      if (d.hand) {
+        // aktuellem Spieler Karten auf die Hand geben und ihn würfeln lassen
+        const cur = lobby.state.players.find((p) => p.id === lobby.state.order[lobby.state.turn]);
+        if (cur) cur.hand = d.hand.map((card, i) => ({ id: `dbg${Date.now()}-${i}`, card: card as never, ...(card === 'sprung' ? { ziel: 33 } : {}) }));
+        lobby.state.phase = { k: 'wuerfeln' };
+        lobby.state.version++;
+        return broadcast(lobby);
+      }
       if (d.pos) {
         const cur = lobby.state.players.find((p) => p.id === lobby.state.order[lobby.state.turn]);
         if (cur) cur.pos = d.pos;

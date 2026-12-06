@@ -17,6 +17,66 @@ function CardBack({ feld }: { feld?: boolean }) {
   );
 }
 
+/** Symbol „Aussetzen“: Würfel mit rotem Verbotsschild */
+export function AussetzenIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} style={style} aria-hidden>
+      <rect x="18" y="18" width="64" height="64" rx="12" fill="#fffaf0" stroke="#2b1a10" strokeWidth="4" />
+      {[[34, 34], [66, 34], [50, 50], [34, 66], [66, 66]].map(([x, y]) => <circle key={`${x}-${y}`} cx={x} cy={y} r="6" fill="#2b1a10" />)}
+      <circle cx="50" cy="50" r="42" fill="none" stroke="#c62828" strokeWidth="9" />
+      <path d="M21 79 L79 21" stroke="#c62828" strokeWidth="9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Kleines Symbol einer Karte (für Hand und Karte) */
+export function KartenSymbol({ card, ziel }: { card: CardId; ziel?: number }) {
+  switch (card) {
+    case 'sprung':
+      return ziel ? <FieldBadge n={ziel} size="lg" showIcon={false} /> : <span className="ev-emoji">⤴</span>;
+    case 'krone':
+      return <CrownSvg size="70%" />;
+    case 'kronenNeu':
+      return (
+        <span style={{ display: 'flex', gap: '0.3em', width: '80%' }}>
+          <CrownSvg size="50%" />
+          <CrownSvg size="50%" big />
+        </span>
+      );
+    case 'tausch':
+      return <span className="ev-emoji">🔄</span>;
+    case 'spielWahl':
+      return <span className="ev-emoji">🎮</span>;
+    case 'zweiVor':
+      return <span className="ev-plus2">+2</span>;
+    case 'barrikade':
+      return <BarrikadeSeite className="ev-barrikade" />;
+    case 'aussetzen':
+      return <AussetzenIcon className="ev-aussetzen" />;
+  }
+}
+
+/** Kleine Handkarte (Vorderseite) zum Antippen */
+export function HandKarteMini({ card, ziel, onClick, aktiv }: { card: CardId; ziel?: number; onClick?: () => void; aktiv?: boolean }) {
+  return (
+    <button className={`hk ${aktiv ? 'aktiv' : ''}`} onClick={onClick} title={CARD_TEXT[card].titel}>
+      <span className="hk-titel">{CARD_TEXT[card].titel}</span>
+      <span className="hk-icon"><KartenSymbol card={card} ziel={ziel} /></span>
+    </button>
+  );
+}
+
+/** Große Vorderseite einer Karte (z. B. im Fenster der Kartenhand) */
+export function KarteGross({ card, ziel, width = 200 }: { card: CardId; ziel?: number; width?: number }) {
+  return (
+    <div className="ev-gross" style={{ ['--w' as string]: `${width}px` } as React.CSSProperties}>
+      <div className="ev-card ev-inner flipped">
+        <CardFront card={card} ziel={ziel} />
+      </div>
+    </div>
+  );
+}
+
 function CardFront({ card, feld, ziel, info }: { card: CardId; feld?: boolean; ziel?: number; info?: string }) {
   const c = CARD_TEXT[card];
   const titel = feld ? 'Gelbes Feld' : c.titel;
@@ -27,18 +87,7 @@ function CardFront({ card, feld, ziel, info }: { card: CardId; feld?: boolean; z
       <span className="ev-corner br">?!</span>
       <div className="ev-title">{titel}</div>
       <div className="ev-icon">
-        {card === 'sprung' && ziel ? <FieldBadge n={ziel} size="lg" showIcon={false} /> : null}
-        {card === 'krone' && <CrownSvg size="70%" />}
-        {card === 'kronenNeu' && (
-          <span style={{ display: 'flex', gap: '0.3em', width: '80%' }}>
-            <CrownSvg size="50%" />
-            <CrownSvg size="50%" big />
-          </span>
-        )}
-        {card === 'tausch' && <span className="ev-emoji">🔄</span>}
-        {card === 'spielWahl' && <span className="ev-emoji">🎮</span>}
-        {card === 'zweiVor' && <span className="ev-plus2">+2</span>}
-        {card === 'barrikade' && <BarrikadeSeite className="ev-barrikade" />}
+        <KartenSymbol card={card} ziel={ziel} />
       </div>
       <div className="ev-text">
         {text}
@@ -54,8 +103,10 @@ function CardFront({ card, feld, ziel, info }: { card: CardId; feld?: boolean; z
  * fliegt in die Mitte, wird größer und dreht sich um.
  */
 export function EventCardScene({
-  card, feld, ziel, info, width = 340, drawing, onDeckClick, deckHint,
+  card, feld, ziel, info, width = 340, drawing, onDeckClick, deckHint, ohneStapel,
 }: {
+  /** Karte kommt von der Hand (kein Stapel daneben) */
+  ohneStapel?: boolean;
   card: CardId | null;
   feld?: boolean;
   ziel?: number;
@@ -74,8 +125,8 @@ export function EventCardScene({
   }, [card, feld]);
   const style = { ['--w' as string]: `${width}px` } as React.CSSProperties;
   return (
-    <div className={`ev-scene ${feld ? 'feld' : ''}`} style={style}>
-      {!feld && (
+    <div className={`ev-scene ${feld || ohneStapel ? 'feld' : ''}`} style={style}>
+      {!feld && !ohneStapel && (
         <button className={`ev-deck ${drawing ? 'waiting' : ''}`} onClick={onDeckClick} disabled={!onDeckClick} aria-label="Karte ziehen">
           {[3, 2, 1].map((i) => (
             <div key={i} className="ev-card ev-stacked" style={{ transform: `translate(${i * 4}px, ${i * -4}px) rotate(${(i - 2) * 2}deg)` }}>

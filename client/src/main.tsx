@@ -7,7 +7,7 @@ import './styles.css';
 import { App } from './App';
 import { registerSW } from 'virtual:pwa-register';
 import { lockViewport } from './lib/noZoom';
-import { unlockAudio } from './lib/melody';
+import { unlockAudio } from './lib/audio';
 
 registerSW({ immediate: true });
 lockViewport();

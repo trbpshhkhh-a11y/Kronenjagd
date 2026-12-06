@@ -59,8 +59,12 @@ export function botPlan(v: PlayerView, level: BotLevel, opts: BotOptions = {}): 
   if (v.turnPlayerId !== v.me.id) return null;
   const t = v.turnNo;
   switch (ph.k) {
-    case 'wuerfeln':
+    case 'wuerfeln': {
+      // vor dem Würfeln vielleicht eine Karte ausspielen
+      const k = v.kartenGespielt ? null : chooseKarte(v, level);
+      if (k) return { sig: `karte-${t}-${k}`, delay: [1500, 3000], act: () => ({ t: 'karteSpielen', id: k }) };
       return { sig: `roll-${t}`, delay: D, act: () => ({ t: 'roll' }) };
+    }
     case 'richtung':
       return {
         sig: `dir-${t}-${v.bonusRunde ? 'bonus' : 'zug'}-${ph.remaining}-${v.me.pos}`,
@@ -74,6 +78,7 @@ export function botPlan(v: PlayerView, level: BotLevel, opts: BotOptions = {}): 
       if (ph.card === 'tausch') return { sig: `tausch-${t}`, delay: [1500, 3200], act: (rng) => ({ t: 'tauschWahl', target: chooseSwap(v, level, rng) }) };
       if (ph.card === 'spielWahl') return { sig: `spiel-${t}`, delay: [1500, 3200], act: (rng) => ({ t: 'spielWahl', game: chooseGame(v, rng) }) };
       if (ph.card === 'barrikade') return { sig: `barrikade-${t}`, delay: [2000, 4000], act: (rng) => ({ t: 'barrikade', kante: chooseBarrikade(v, level, rng) }) };
+      if (ph.card === 'aussetzen') return { sig: `aussetzen-${t}`, delay: [1500, 3200], act: (rng) => ({ t: 'aussetzenWahl', target: chooseAussetzen(v, level, rng) }) };
       return null;
     default:
       return null;
@@ -145,8 +150,62 @@ export function chooseBarrikade(v: PlayerView, level: BotLevel, rng: Rng): [numb
   return wunsch.find((k) => !stoertMich(k)) ?? wunsch[0];
 }
 
+/** Wer ist der gefährlichste Mitspieler? Der mit den meisten Kronen, bei Gleichstand der einer Krone am nächsten */
+function gefaehrlichster(v: PlayerView): PublicPlayer | null {
+  const brett = boardOhne(v.barrikade);
+  const felder = v.crowns.map((c) => c.field);
+  const others = v.players.filter((p) => p.id !== v.me.id);
+  if (!others.length) return null;
+  const d = (p: PublicPlayer) => distanceToNearest(p.pos, felder, brett);
+  return [...others].sort((a, b) => b.kronen - a.kronen || d(a) - d(b))[0];
+}
+
+/** Karte „Aussetzen“: leicht irgendwen, sonst den gefährlichsten Mitspieler */
+export function chooseAussetzen(v: PlayerView, level: BotLevel, rng: Rng): string {
+  const others = v.players.filter((p) => p.id !== v.me.id);
+  if (level === 'leicht') return pick(rng, others).id;
+  return (gefaehrlichster(v) ?? others[0]).id;
+}
+
+/** Einfache Pseudo-Zufallszahl 0..1 aus Text (damit die Entscheidung pro Situation gleich bleibt) */
+function hash01(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+/**
+ * Soll der Bot vor dem Würfeln eine Karte ausspielen – und welche? (Karten-ID oder null)
+ * Kronen sofort, sonst nur, wenn es sich gerade lohnt. Bei vollen Händen (ab 3 Karten) spielt er auf jeden Fall eine.
+ */
+export function chooseKarte(v: PlayerView, level: BotLevel): string | null {
+  if (!v.hand.length) return null;
+  const brett = boardOhne(v.barrikade);
+  const felder = v.crowns.map((c) => c.field);
+  const meinAbstand = distanceToNearest(v.me.pos, felder, brett);
+  const others = v.players.filter((p) => p.id !== v.me.id);
+  const naechsterAndere = Math.min(Infinity, ...others.map((p) => distanceToNearest(p.pos, felder, brett)));
+  const zufall = hash01(`${v.me.id}-${v.turnNo}`);
+  if (level === 'leicht') return zufall < 0.45 ? v.hand[Math.floor(zufall * 100) % v.hand.length].id : null;
+  const lohnt = (k: (typeof v.hand)[number]): number => {
+    switch (k.card) {
+      case 'krone': return 10;
+      case 'sprung': return k.ziel && distanceToNearest(k.ziel, felder, brett) + 1 < meinAbstand ? 6 : 0;
+      case 'zweiVor': return meinAbstand <= 2 ? 7 : 0;
+      case 'tausch': return others.some((p) => distanceToNearest(p.pos, felder, brett) + 2 < meinAbstand) ? 5 : 0;
+      case 'kronenNeu': return naechsterAndere + 3 < meinAbstand && naechsterAndere <= 6 ? 4 : 0;
+      case 'aussetzen': return naechsterAndere <= 6 || others.some((p) => p.kronen >= v.settings.kronenZumSieg - 1) ? 4 : 0;
+      case 'barrikade': return naechsterAndere <= 6 && naechsterAndere < meinAbstand ? 3 : 0;
+      case 'spielWahl': return zufall < 0.3 ? 2 : 0;
+    }
+  };
+  const bewertet = v.hand.map((k) => ({ k, w: lohnt(k) })).sort((a, b) => b.w - a.w);
+  if (bewertet[0].w > 0) return bewertet[0].k.id;
+  return v.hand.length >= 3 ? bewertet[0].k.id : null;
+}
+
 /** Spiele, die Bots gut spielen können */
-export const BOT_FREUNDLICH: GameId[] = ['schaetzen', 'wissen', 'kopfrechnen', 'gegenstaende', 'slf', 'zahlen', 'flunker', 'huehner', 'flitzer', 'songs'];
+export const BOT_FREUNDLICH: GameId[] = ['schaetzen', 'wissen', 'kopfrechnen', 'gegenstaende', 'slf', 'zahlen', 'flunker', 'huehner', 'flitzer', 'gaense'];
 
 export function chooseGame(v: PlayerView, rng: Rng): GameId {
   const good = v.playableGames.filter((g) => BOT_FREUNDLICH.includes(g));
@@ -225,9 +284,6 @@ function miniPlan(v: PlayerView, level: BotLevel, opts: BotOptions): BotPlan | n
     case 'gegenstaende':
       if (inner.stage !== 'abfrage' || inner.meineWahl) return null;
       return { sig: `gegen-${inner.frageNr}`, delay: before([1200, 4500], inner.until, now, 800), act: skill(level) };
-    case 'songs':
-      if (inner.stage !== 'hoeren' || inner.meins) return null;
-      return { sig: `song-${inner.nr}`, delay: before(speed(level, [6000, 22000]), inner.until, now), act: skill(level) };
     case 'schaetzen':
       if (inner.stage !== 'frage' || inner.meine !== null) return null;
       return { sig: `sch-${inner.nr}`, delay: before([4000, 14000], inner.until, now), act: skill(level) };

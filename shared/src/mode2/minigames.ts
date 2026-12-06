@@ -18,8 +18,8 @@ import { closestIds, zahlenBonus } from '../bonus';
 import { normalize, startsWithLetter, fuzzyEquals } from '../text';
 import { flunkerImpl, type FlunkerState } from './flunker';
 import { huehnerImpl, type HuehnerState } from './huehner/game';
+import { gaenseImpl, type GaenseState } from './gaense/game';
 import { flitzerImpl, flitzerAdvance, flitzerSnapshot, type FlitzerState } from './flitzer/game';
-import { songsImpl, type SongsState } from './songs';
 
 export interface MCtx extends Ctx {
   s: GameState;
@@ -184,7 +184,7 @@ export interface BegriffeState {
   botInfo: BotInfo | null;
 }
 
-export type MiniInner = G7State | KopfState | StirnState | GegenState | SlfState | SchaetzState | MalState | ZahlenState | WissenState | BegriffeState | FlunkerState | HuehnerState | FlitzerState | SongsState;
+export type MiniInner = G7State | KopfState | StirnState | GegenState | SlfState | SchaetzState | MalState | ZahlenState | WissenState | BegriffeState | FlunkerState | HuehnerState | FlitzerState | GaenseState;
 
 /** Aktionen der Spieler in Minispielen */
 export type MiniAction =
@@ -209,7 +209,8 @@ export type MiniAction =
   | { k: 'hop'; row: number; col: number; safe?: boolean }
   | { k: 'raus' }
   | { k: 'lenk'; a: number; m: number }
-  | { k: 'songTipp'; text: string }
+  | { k: 'wurf'; x: number; y: number; t: number }
+  | { k: 'laden'; t: number }
   /** nur Bots: simulierte Fähigkeit (Erfolg ausgewürfelt), wird im Minispiel aufgelöst */
   | { k: 'skill'; success: boolean }
   /** nur Bots als Kenner bei Zahlen erraten */
@@ -1075,8 +1076,8 @@ const IMPLS: Record<GameId, Impl<any>> = {
   game7, kopfrechnen: kopf, stirnraten: stirn, gegenstaende: gegen, slf, schaetzen: schaetz, montagsmaler: mal, zahlen, wissen, begriffe,
   flunker: flunkerImpl,
   huehner: huehnerImpl,
+  gaense: gaenseImpl,
   flitzer: flitzerImpl,
-  songs: songsImpl,
 };
 
 export const miniInit = (game: GameId, c: MCtx): MiniInner => IMPLS[game].init(c);

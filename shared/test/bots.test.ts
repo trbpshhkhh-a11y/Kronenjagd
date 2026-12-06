@@ -4,6 +4,7 @@ import {
   viewForPlayer, viewForHost, playableGames, startMinigame, canLead, maintainLeader, setConnected, botPlan, solveTask,
   seededRng, GameState, Rng, GETRENNT_UEBERSPRINGEN_MS, makeTeamsHumansFirst, GameError, BOT_NAMEN,
 } from '../src';
+import { chooseKarte, chooseAussetzen } from '../src/mode2/bots';
 
 function lobby(humans: number, bots: number, opts: { screenMode?: boolean; seed?: number } = {}) {
   const s = createGameState('BOTS1', 0, { screenMode: opts.screenMode ?? false });
@@ -157,10 +158,12 @@ describe('Bots im Spiel', () => {
     let sig: string | null = null;
     let at = 0;
     const games = new Set<string>();
+    const gespielt = new Set<string>();
     for (let step = 0; step < 4 * 60 * 60 * 4 && s.phase.k !== 'sieg'; step++) {
       t.now += 250;
       tick(s, { rng, now: t.now });
       if (s.mini) games.add(s.mini.game);
+      if (s.phase.k === 'karte' && s.phase.ausHand) gespielt.add(s.phase.card);
       const v = viewForPlayer(s, 'h1', t.now)!;
       const plan = botPlan(v, 'schwer', { actForHumans: true });
       if (!plan) {
@@ -183,9 +186,44 @@ describe('Bots im Spiel', () => {
     const winner = s.players.find((p) => s.phase.k === 'sieg' && p.id === s.phase.winner)!;
     expect(winner.kronen).toBeGreaterThanOrEqual(3);
     expect(games.size).toBeGreaterThan(0);
+    // es wurden Karten gezogen und ausgespielt
+    expect(s.kartenSeq).toBeGreaterThan(0);
+    expect(gespielt.size).toBeGreaterThan(0);
+  });
+  it('Bots spielen Karten sinnvoll aus: Krone sofort, Aussetzen trifft einen Mitspieler', () => {
+    const { s, rng, t } = lobby(1, 3, { seed: 3 });
+    startGame(s, { rng, now: 0 });
+    advance(s, rng, t, 30000, 500);
+    const bot = s.players.find((p) => p.bot)!;
+    s.turn = s.order.indexOf(bot.id);
+    s.phase = { k: 'wuerfeln' };
+    bot.hand = [{ id: 'a', card: 'spielWahl' }, { id: 'b', card: 'krone' }];
+    const v = viewForPlayer(s, bot.id, t.now)!;
+    expect(chooseKarte(v, 'schwer')).toBe('b');
+    expect(chooseKarte(v, 'mittel')).toBe('b');
+    const ziel = chooseAussetzen(v, 'schwer', rng);
+    expect(ziel).not.toBe(bot.id);
+    expect(s.players.map((p) => p.id)).toContain(ziel);
+    // ohne Karten: würfeln
+    bot.hand = [];
+    expect(botPlan(viewForPlayer(s, bot.id, t.now)!, 'schwer')!.sig).toMatch(/^roll-/);
+  });
+  it('Erster Platz im Minispiel bekommt eine Ereigniskarte (verdeckt)', () => {
+    const { s, rng, t } = lobby(1, 3, { seed: 5 });
+    startGame(s, { rng, now: 0 });
+    advance(s, rng, t, 20000, 500);
+    const vorher = Object.fromEntries(s.players.map((p) => [p.id, p.hand.length]));
+    startMinigame(s, 'schaetzen', null, { rng, now: t.now });
+    advance(s, rng, t, 10000, 500);
+    playerAction(s, 'h1', { t: 'ready' }, { rng, now: t.now });
+    for (let i = 0; i < 2000 && s.mini?.stage !== 'ergebnis'; i++) advance(s, rng, t, 500, 500);
+    const res = s.mini!.result!;
+    const max = Math.max(...Object.values(res.bonus));
+    expect(res.karten).toEqual(Object.keys(res.bonus).filter((id) => max > 0 && res.bonus[id] === max));
+    for (const p of s.players) expect(p.hand.length - vorher[p.id]).toBe(res.karten!.includes(p.id) ? 1 : 0);
   });
   it('jedes Minispiel läuft mit Bots und ohne Hauptscreen durch', () => {
-    for (const game of ['game7', 'kopfrechnen', 'stirnraten', 'gegenstaende', 'slf', 'schaetzen', 'montagsmaler', 'zahlen', 'wissen', 'begriffe', 'flunker', 'huehner', 'flitzer', 'songs'] as const) {
+    for (const game of ['game7', 'kopfrechnen', 'stirnraten', 'gegenstaende', 'slf', 'schaetzen', 'montagsmaler', 'zahlen', 'wissen', 'begriffe', 'flunker', 'huehner', 'flitzer'] as const) {
       const { s, rng, t } = lobby(2, 3, { seed: 7 });
       startGame(s, { rng, now: 0 });
       advance(s, rng, t, 20000, 500);

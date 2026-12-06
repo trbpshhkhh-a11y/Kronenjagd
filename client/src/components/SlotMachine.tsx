@@ -15,9 +15,9 @@ export const GAME_ICON: Record<GameId, string> = {
   wissen: '🧠',
   begriffe: '💬',
   flunker: '🤥',
+  gaense: '🎯',
   huehner: '🐔',
   flitzer: '🏎️',
-  songs: '🎵',
 };
 
 interface Item {

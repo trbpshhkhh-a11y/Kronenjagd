@@ -11,8 +11,8 @@ import { Confetti } from '../../components/Decor';
 import { DrawCanvas } from './DrawCanvas';
 import { FlunkerPlayer } from '../games/Flunker';
 import { HuehnerPhone } from '../games/Huehner';
+import { GaensePhone } from '../games/Gaense';
 import { FlitzerPhone } from '../games/Flitzer';
-import { SongsPlayer } from '../games/Songs';
 
 type Send = (m: any) => void;
 const act = (send: Send, a: any) => send({ t: 'act', a: { t: 'mini', a } });
@@ -40,6 +40,7 @@ export function PlayerMini({ v, send }: { v: PlayerView; send: Send }) {
   // Echtzeit-Spiele nehmen den ganzen Bildschirm ein
   if (m.stage === 'spiel' && m.inner?.game === 'huehner') return <HuehnerPhone key={m.inner.seed} v={v} send={send} inner={m.inner} />;
   if (m.stage === 'spiel' && m.inner?.game === 'flitzer') return <FlitzerPhone key={m.inner.startAt} v={v} send={send} inner={m.inner} />;
+  if (m.stage === 'spiel' && m.inner?.game === 'gaense') return <GaensePhone key={m.inner.seed} v={v} send={send} inner={m.inner} />;
   const host = (a: any) => send({ t: 'host', a });
   const header = (
     <div className="row between mini-head">
@@ -63,7 +64,8 @@ export function PlayerMini({ v, send }: { v: PlayerView; send: Send }) {
       {m.stage === 'spiel' && m.inner && noScreen && <PublicInfo v={v} inner={m.inner} />}
       {m.stage === 'ergebnis' && m.result && (
         <div className="panel list">
-          {m.result.rows.map((r, i) => <div key={i} className="list-item"><b>{r.platz ?? i + 1}.</b><span className="grow">{r.label}{r.members.length > 1 && <span className="small muted"> ({r.members.join(' & ')})</span>}</span><span>{r.anzeige ?? `${r.punkte} P.`}</span><span className="badge green">+{r.bonus}</span></div>)}
+          {m.result.rows.map((r, i) => <div key={i} className="list-item"><b>{r.platz ?? i + 1}.</b><span className="grow">{r.label}{r.members.length > 1 && <span className="small muted"> ({r.members.join(' & ')})</span>}</span><span>{r.anzeige ?? `${r.punkte} P.`}</span><span className="badge green">+{r.bonus}</span>{m.result!.karten?.length && r.bonus > 0 && r.bonus === Math.max(...m.result!.rows.map((x) => x.bonus)) ? <span className="badge gold" title="Ereigniskarte">🃏</span> : null}</div>)}
+          {m.result.karten?.includes(v.me.id) && <div className="badge gold" style={{ alignSelf: 'center' }}>🃏 Erster Platz: Du bekommst eine Ereigniskarte!</div>}
         </div>
       )}
     </>
@@ -285,8 +287,6 @@ function Inner({ v, send, inner }: { v: PlayerView; send: Send; inner: any }) {
       return <MalPlayer v={v} send={send} inner={inner} />;
     case 'flunker':
       return <FlunkerPlayer v={v} send={send} inner={inner} />;
-    case 'songs':
-      return <SongsPlayer v={v} send={send} inner={inner} />;
     case 'zahlen':
       return (
         <div className="stack">
