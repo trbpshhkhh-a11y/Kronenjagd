@@ -179,8 +179,8 @@ describe('Spielbrett', () => {
       expect(f.y).toBeLessThan(100);
     }
   });
-  it('genau 11 Spiele für Modus 1 (10 vom Brettspiel + Rückwärts-Songs)', () => {
-    expect(BRETT_GAME_IDS).toHaveLength(11);
-    expect(GAMES.filter((g) => !g.nurOnline)).toHaveLength(11);
+  it('genau die 10 Spiele vom Brettspiel für Modus 1', () => {
+    expect(BRETT_GAME_IDS).toHaveLength(10);
+    expect(GAMES.filter((g) => !g.nurOnline)).toHaveLength(10);
   });
 });

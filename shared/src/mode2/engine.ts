@@ -4,19 +4,18 @@
  * übergebenen Zustand mit injiziertem Zufall (ctx.rng) und Zeit (ctx.now),
  * damit jeder Zustand der Zustandsmaschine testbar ist.
  */
-import { sanitizeEigeneLieder } from './eigeneLieder';
 import { avatarFromId, sanitizeAvatar } from '../avatar';
 import { GAME_IDS, GameId, gameById, isPlayable } from '../games';
 import { newDeck, drawIndex } from '../deck';
 import { newPools } from '../pools';
 import { randInt, shuffle, pick, uniqueFields, Rng } from '../rng';
 import { makeTeamsHumansFirst } from '../teams';
-import { BOARD, Board, fieldType, fieldsOfType, autoPath, allowedNext, areNeighbors, boardOhne, kante, zugOptionen } from '../board';
+import { BOARD, Board, fieldType, fieldsOfType, autoPath, allowedNext, areNeighbors, boardOhne, kante, zugOptionen, alleKanten } from '../board';
 import {
   KRONE_AUCH_BEIM_VORBEIGEHEN, GELB_SPIELERTAUSCH, GROSSE_KRONE_CHANCE, SCHRITT_MS, GETRENNT_UEBERSPRINGEN_MS,
   MAX_SPIELER, MIN_SPIELER, SPIELER_FARBEN, DEFAULT_TIMER, TimerSettings, BotLevel, BOT_LEVELS, BOT_NAMEN,
 } from './constants';
-import { CARDS, CardId, CARD_TEXT, Crown, Ctx, GameError, GameState, Player, Settings } from './types';
+import { CARDS, CardId, CARD_TEXT, Crown, Ctx, GameError, GameState, HandKarte, Player, Settings } from './types';
 import { MCtx, MiniAction, miniAction, miniDone, miniInit, miniResult, miniTick, miniRealtime } from './minigames';
 import { botPlan } from './bots';
 import { viewForPlayer } from './views';
@@ -30,12 +29,16 @@ export type PlayerAction =
   | { t: 'spielWahl'; game: GameId }
   /** Barrikade zwischen zwei Nachbarfeldern aufbauen, null = keine bauen */
   | { t: 'barrikade'; kante: [number, number] | null }
+  /** Ereigniskarte von der Hand ausspielen (vor dem Würfeln, eine pro Zug) */
+  | { t: 'karteSpielen'; id: string }
+  /** Karte „Aussetzen“: wer muss aussetzen? */
+  | { t: 'aussetzenWahl'; target: string }
   | { t: 'ready' }
   | { t: 'mini'; a: MiniAction };
 
 export type HostAction = { t: 'weiter' } | { t: 'beenden' } | { t: 'neueRunde' };
 
-export const defaultSettings = (): Settings => ({ kronenZumSieg: 5, aktiveSpiele: [...GAME_IDS], timer: { ...DEFAULT_TIMER }, songQuelle: 'app' });
+export const defaultSettings = (): Settings => ({ kronenZumSieg: 5, aktiveSpiele: [...GAME_IDS], timer: { ...DEFAULT_TIMER } });
 
 export function createGameState(code: string, now: number, opts: { screenMode?: boolean } = {}): GameState {
   const screenMode = opts.screenMode ?? true;
@@ -50,8 +53,6 @@ export function createGameState(code: string, now: number, opts: { screenMode?: 
     crownSeq: 0,
     phase: { k: 'lobby' },
     bonusRunde: null,
-    eigeneLieder: null,
-    eigeneDeck: null,
     mini: null,
     cardDeck: newDeck(CARDS.length),
     gameDeck: newDeck(GAME_IDS.length),
@@ -65,6 +66,9 @@ export function createGameState(code: string, now: number, opts: { screenMode?: 
     turnNo: 0,
     trail: [],
     barrikade: null,
+    kartenSeq: 0,
+    ausgespieltIm: null,
+    kartenZug: false,
   };
 }
 
@@ -104,7 +108,7 @@ export function addPlayer(s: GameState, rawName: unknown, id: string, token: str
   if (nameTaken(s, name)) throw new GameError('Dieser Name ist schon vergeben.');
   const used = new Set(s.players.map((p) => p.color));
   const color = SPIELER_FARBEN.find((c) => !used.has(c)) ?? SPIELER_FARBEN[0];
-  const p: Player = { id, name, color, token, connected: true, disconnectedAt: null, kronen: 0, bonus: 0, pos: 0, start: 0, bot: null, avatar: avatarFromId(id), botAt: null, botSig: null };
+  const p: Player = { id, name, color, token, connected: true, disconnectedAt: null, kronen: 0, bonus: 0, pos: 0, start: 0, bot: null, avatar: avatarFromId(id), hand: [], aussetzen: false, botAt: null, botSig: null };
   s.players.push(p);
   if (!s.leaderId) s.leaderId = p.id;
   s.lastActivity = now;
@@ -128,7 +132,7 @@ export function addBot(s: GameState, level: unknown = 'mittel', now = 0): Player
   const used = new Set(s.players.map((p) => p.color));
   const color = SPIELER_FARBEN.find((c) => !used.has(c)) ?? SPIELER_FARBEN[0];
   const id = 'bot' + idx;
-  const p: Player = { id, name: BOT_NAMEN[idx], color, token: `bot:${id}:${Math.random().toString(36).slice(2)}`, connected: true, disconnectedAt: null, kronen: 0, bonus: 0, pos: 0, start: 0, bot: lvl, avatar: avatarFromId(id + ':' + BOT_NAMEN[idx]), botAt: null, botSig: null };
+  const p: Player = { id, name: BOT_NAMEN[idx], color, token: `bot:${id}:${Math.random().toString(36).slice(2)}`, connected: true, disconnectedAt: null, kronen: 0, bonus: 0, pos: 0, start: 0, bot: lvl, avatar: avatarFromId(id + ':' + BOT_NAMEN[idx]), hand: [], aussetzen: false, botAt: null, botSig: null };
   s.players.push(p);
   s.lastActivity = now;
   touch(s);
@@ -177,19 +181,6 @@ export function renamePlayer(s: GameState, id: string, rawName: unknown) {
   touch(s);
 }
 
-/**
- * Eigene Lieder der Lobby-Leitung übernehmen (nur Titel und Länge). `von` ist das Gerät, das die
- * Dateien hat ('host' oder Spieler-ID) – nur dieses spielt sie ab. Leere Liste = keine eigenen Lieder.
- */
-export function setEigeneLieder(s: GameState, von: string, raw: unknown) {
-  const lieder = sanitizeEigeneLieder(raw);
-  s.eigeneLieder = lieder.length ? { von, lieder } : null;
-  s.eigeneDeck = lieder.length ? newDeck(lieder.length) : null;
-  if (lieder.length && s.settings.songQuelle === 'app') s.settings.songQuelle = 'eigene';
-  if (!lieder.length && s.settings.songQuelle !== 'app') s.settings.songQuelle = 'app';
-  touch(s);
-}
-
 /** Eigene Spielfigur setzen (jederzeit, auch während des Spiels) */
 export function setAvatar(s: GameState, id: string, raw: unknown) {
   const p = playerById(s, id);
@@ -231,10 +222,6 @@ export function updateSettings(s: GameState, patch: Partial<Settings>) {
     const list = GAME_IDS.filter((g) => patch.aktiveSpiele!.includes(g));
     if (list.length === 0) throw new GameError('Mindestens ein Spiel muss aktiv sein.');
     s.settings.aktiveSpiele = list;
-  }
-  if (patch.songQuelle !== undefined) {
-    if (!['app', 'eigene', 'beide'].includes(patch.songQuelle)) throw new GameError('Ungültige Liederquelle');
-    s.settings.songQuelle = patch.songQuelle;
   }
   if (patch.timer !== undefined) {
     for (const [k, v] of Object.entries(patch.timer)) {
@@ -345,18 +332,22 @@ export function startGame(s: GameState, ctx: Ctx) {
     p.pos = starts[i];
     p.kronen = 0;
     p.bonus = 0;
+    p.hand = [];
+    p.aussetzen = false;
     p.botAt = null;
     p.botSig = null;
   });
   s.turnNo = 0;
   s.bonusRunde = null;
-  s.barrikade = null;
+  s.kartenZug = false;
+  s.ausgespieltIm = null;
   s.order = shuffle(ctx.rng, s.players.map((p) => p.id));
   s.turn = 0;
   s.cardDeck = newDeck(CARDS.length);
   s.gameDeck = newDeck(GAME_IDS.length);
   s.mini = null;
   placeInitialCrowns(s, ctx.rng);
+  s.barrikade = startBarrikade(s, ctx.rng);
   s.phase = { k: 'intro', until: ctx.now + s.players.length * INTRO_MS_PRO_SPIELER + INTRO_REIHENFOLGE_MS };
   s.toast = null;
   s.lastActivity = ctx.now;
@@ -378,8 +369,50 @@ export function endTurn(s: GameState, now = 0) {
   if (s.phase.k === 'sieg') return;
   // In der Bonusrunde ist nach jedem Bonuszug der Nächste aus der Bonus-Reihe dran
   if (s.bonusRunde) return nextBonus(s, now);
-  s.turn = (s.turn + 1) % s.order.length;
+  // Eine ausgespielte Handkarte ist erledigt: derselbe Spieler würfelt jetzt
+  if (s.kartenZug) {
+    s.kartenZug = false;
+    s.phase = { k: 'wuerfeln' };
+    s.mini = null;
+    s.trail = [];
+    return;
+  }
+  naechsterSpieler(s);
+}
+
+/** Zum nächsten Spieler – wer aussetzen muss, wird (einmal) übersprungen */
+function naechsterSpieler(s: GameState) {
+  for (let i = 0; i < s.order.length; i++) {
+    s.turn = (s.turn + 1) % s.order.length;
+    const p = currentPlayer(s);
+    if (p?.aussetzen) {
+      p.aussetzen = false;
+      toast(s, `${label(p)} muss diesmal aussetzen.`, 'info');
+      continue;
+    }
+    break;
+  }
   beginTurn(s);
+}
+
+/** Startposition der Barrikade: zufällig, nicht direkt an einer Figur oder Krone */
+function startBarrikade(s: GameState, rng: Rng): [number, number] {
+  const belegt = new Set([...s.players.map((p) => p.pos), ...s.crowns.map((c) => c.field)]);
+  const alle = alleKanten();
+  const frei = alle.filter(([a, b]) => !belegt.has(a) && !belegt.has(b));
+  return pick(rng, frei.length ? frei : alle);
+}
+
+/** Eine Ereigniskarte vom Stapel verdeckt auf die Hand nehmen */
+function karteAufHand(s: GameState, p: Player, rng: Rng) {
+  const card = CARDS[drawIndex(s.cardDeck, rng) ?? 0];
+  const k: HandKarte = { id: `k${++s.kartenSeq}`, card };
+  if (card === 'sprung') {
+    const ziel = randInt(rng, 1, BOARD.data.fields.length - 1);
+    k.ziel = ziel >= p.pos ? ziel + 1 : ziel; // nie das Feld, auf dem man beim Ziehen steht
+  }
+  p.hand.push(k);
+  return k;
 }
 
 /* ------------------------------------------------------------------ */
@@ -403,7 +436,8 @@ export function startBonusRunde(s: GameState, ctx: Ctx) {
     if ((playerById(s, id)?.bonus ?? 0) > 0) queue.push(id);
   }
   if (!queue.length) return endTurn(s, ctx.now);
-  s.bonusRunde = { origin, queue, mover: null };
+  s.bonusRunde = { origin, queue, mover: null, zurueck: s.kartenZug };
+  s.kartenZug = false;
   nextBonus(s, ctx.now);
 }
 
@@ -415,8 +449,13 @@ function nextBonus(s: GameState, now: number) {
       // alle Bonusfelder gegangen: weiter mit dem Spieler nach dem, der vor dem Minispiel dran war
       s.bonusRunde = null;
       s.turn = br.origin % Math.max(1, s.order.length);
-      s.turn = (s.turn + 1) % s.order.length;
-      beginTurn(s);
+      if (br.zurueck) {
+        // Das Minispiel kam von einer ausgespielten Karte: jetzt würfelt dieser Spieler
+        beginTurn(s);
+        s.ausgespieltIm = s.turnNo;
+        return;
+      }
+      naechsterSpieler(s);
       return;
     }
     const p = playerById(s, id);
@@ -439,16 +478,22 @@ const prevField = (s: GameState): number | null => (s.trail.length >= 2 ? s.trai
 export const brettMitBarrikade = (s: GameState): Board => boardOhne(s.barrikade);
 
 /** Richtungswahl für die verbleibenden Schritte anbieten (an jeder Weiche neu) */
-export function offerDirections(s: GameState, remaining: number, now: number) {
+export function offerDirections(s: GameState, remaining: number, now: number, karte = false) {
   const p = currentPlayer(s)!;
   if (s.trail.length === 0) s.trail = [p.pos];
   const options = zugOptionen(p.pos, prevField(s), remaining, brettMitBarrikade(s));
   if (!options.length) {
     // eingeklemmt (kommt praktisch nie vor): stehen bleiben
     toast(s, `${label(p)} kommt an der Barrikade nicht vorbei.`, 'info');
-    return startMove(s, [], 0, !s.bonusRunde, s.bonusRunde ? 'bonus' : 'zug', now);
+    return startMove(s, [], 0, !s.bonusRunde && !karte, karte ? 'plus2' : s.bonusRunde ? 'bonus' : 'zug', now);
   }
-  s.phase = { k: 'richtung', remaining, options, until: now + s.settings.timer.richtung * 1000 };
+  s.phase = { k: 'richtung', remaining, options, until: now + s.settings.timer.richtung * 1000, ...(karte ? { karte: true } : {}) };
+}
+
+/** Bewegung nach gewählter Richtung: Feldeffekte nur beim normalen Zug (nicht Bonusrunde, nicht durch Karte) */
+function zieheOption(s: GameState, ph: { remaining: number; karte?: boolean }, opt: { path: number[]; final: boolean }, now: number) {
+  const grund = ph.karte ? 'plus2' : s.bonusRunde ? 'bonus' : 'zug';
+  startMove(s, opt.path, restNach(ph.remaining, opt), grund === 'zug', grund, now);
 }
 
 /** Restschritte nach einer gewählten Richtung (0, wenn der Zug dort endet – auch vor einer Barrikade) */
@@ -506,36 +551,38 @@ function onLanded(s: GameState, p: Player, effects: boolean, ctx: Ctx) {
 /* Ereigniskarten                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Ereignisfeld: Karte vom Stapel ziehen – sie kommt verdeckt auf die Hand, nur der Spieler sieht sie */
 function drawCard(s: GameState, ctx: Ctx) {
-  const idx = drawIndex(s.cardDeck, ctx.rng) ?? 0;
-  const card = CARDS[idx];
   const p = currentPlayer(s)!;
-  switch (card) {
-    case 'tausch':
-    case 'spielWahl':
-      s.phase = { k: 'karte', card, stage: 'wahl', until: ctx.now + 30000 };
-      break;
-    case 'barrikade':
-      // Die alte Barrikade verschwindet – wer die Karte zieht, baut sie neu auf
-      if (s.barrikade) toast(s, 'Die alte Barrikade ist weg!', 'feld');
-      s.barrikade = null;
-      s.phase = { k: 'karte', card, stage: 'zeigen', until: ctx.now + 3500 };
-      break;
-    case 'sprung': {
-      const ziel = randInt(ctx.rng, 1, BOARD.data.fields.length - 1);
-      const target = ziel >= p.pos ? ziel + 1 : ziel; // nie das aktuelle Feld
-      s.phase = { k: 'karte', card, stage: 'zeigen', until: ctx.now + 3500, ziel: target };
-      break;
-    }
-    default:
-      s.phase = { k: 'karte', card, stage: 'zeigen', until: ctx.now + 3500 };
+  const k = karteAufHand(s, p, ctx.rng);
+  s.phase = { k: 'karteGezogen', until: ctx.now + 3200, karteId: k.id };
+}
+
+/** Handkarte ausspielen: erst sehen alle die Karte, dann wird sie ausgeführt */
+function karteSpielen(s: GameState, p: Player, id: string, ctx: Ctx) {
+  const idx = p.hand.findIndex((k) => k.id === id);
+  if (idx < 0) throw new GameError('Diese Karte hast du nicht.');
+  const [k] = p.hand.splice(idx, 1);
+  s.ausgespieltIm = s.turnNo;
+  s.kartenZug = true;
+  s.trail = [p.pos];
+  toast(s, `${label(p)} spielt eine Karte aus: ${CARD_TEXT[k.card].titel}!`, 'feld');
+  if (k.card === 'barrikade') {
+    // Die alte Barrikade verschwindet – wer die Karte ausspielt, baut sie neu auf
+    s.barrikade = null;
   }
+  s.phase = { k: 'karte', card: k.card, stage: 'zeigen', until: ctx.now + 3000, ausHand: true, ...(k.ziel ? { ziel: k.ziel } : {}) };
 }
 
 function resolveCardShown(s: GameState, ctx: Ctx) {
   if (s.phase.k !== 'karte') return;
   const p = currentPlayer(s)!;
   const ph = s.phase;
+  if (ph.card === 'tausch' || ph.card === 'spielWahl' || ph.card === 'aussetzen') {
+    // Karte gesehen – jetzt wählen (das Brett bleibt dabei sichtbar)
+    s.phase = { ...ph, stage: 'wahl', until: ctx.now + 30000 };
+    return;
+  }
   if (ph.card === 'sprung' && ph.ziel) {
     p.pos = ph.ziel;
     toast(s, `${label(p)} springt auf Feld ${ph.ziel}!`, 'feld');
@@ -550,9 +597,8 @@ function resolveCardShown(s: GameState, ctx: Ctx) {
   } else if (ph.card === 'krone') {
     if (giveCrownPoints(s, p, 1, `${label(p)} bekommt einen Kronenpunkt!`)) return;
   } else if (ph.card === 'zweiVor') {
-    // wie das grüne +2-Feld: 2 Felder in Laufrichtung (an einer Weiche geradeaus), Kronen unterwegs zählen
-    toast(s, `${label(p)} geht 2 Felder vor!`, 'feld');
-    return startMove(s, autoPath(p.pos, prevField(s), 2, brettMitBarrikade(s)), 0, false, 'plus2', ctx.now + 300);
+    // 2 Felder in eine frei wählbare Richtung, Kronen unterwegs zählen, das Zielfeld hat keinen Effekt
+    return offerDirections(s, 2, ctx.now, true);
   }
   s.phase = { ...ph, stage: 'fertig', until: ctx.now + 2500 };
 }
@@ -647,6 +693,12 @@ function miniStep(s: GameState, ctx: Ctx): boolean {
   }
 }
 
+/** Erster Platz = die meisten Bonusfelder (bei Gleichstand alle, nur wenn es überhaupt Punkte gab) */
+export function erstePlaetze(bonus: Record<string, number>): string[] {
+  const max = Math.max(0, ...Object.values(bonus));
+  return max > 0 ? Object.keys(bonus).filter((id) => bonus[id] === max) : [];
+}
+
 function beginMiniPlay(s: GameState, ctx: Ctx) {
   const m = s.mini!;
   m.stage = 'spiel';
@@ -661,6 +713,13 @@ function finishMini(s: GameState, ctx: Ctx) {
     const p = playerById(s, id);
     if (p) p.bonus += b;
   }
+  // Erster Platz: eine Ereigniskarte (verdeckt) auf die Hand
+  res.karten = erstePlaetze(res.bonus);
+  for (const id of res.karten) {
+    const p = playerById(s, id);
+    if (p) karteAufHand(s, p, ctx.rng);
+  }
+  if (res.karten.length) toast(s, `${res.karten.map((id) => label(playerById(s, id)!)).join(' & ')} ${res.karten.length === 1 ? 'bekommt' : 'bekommen'} eine Ereigniskarte!`, 'feld');
   m.result = res;
   m.stage = 'ergebnis';
   m.until = ctx.now + 15000;
@@ -700,7 +759,7 @@ export function playerAction(s: GameState, pid: string, a: PlayerAction, ctx: Ct
       requireTurn(s, pid);
       const opt = ph.options.find((o) => o.key === a.key);
       if (!opt) throw new GameError('Ungültige Richtung');
-      startMove(s, opt.path, restNach(ph.remaining, opt), !s.bonusRunde, s.bonusRunde ? 'bonus' : 'zug', ctx.now);
+      zieheOption(s, ph, opt, ctx.now);
       break;
     }
     case 'drawCard':
@@ -723,6 +782,23 @@ export function playerAction(s: GameState, pid: string, a: PlayerAction, ctx: Ct
       p.pos = other.pos;
       other.pos = tmp;
       toast(s, `${label(p)} tauscht mit ${label(other)}!`, 'feld');
+      s.phase = { ...ph, stage: 'fertig', until: ctx.now + 2500, info: label(other) };
+      break;
+    }
+    case 'karteSpielen': {
+      if (ph.k !== 'wuerfeln') throw new GameError('Karten spielst du aus, bevor du würfelst.');
+      requireTurn(s, pid);
+      if (s.ausgespieltIm === s.turnNo) throw new GameError('Pro Zug darfst du nur eine Karte ausspielen.');
+      karteSpielen(s, p, String(a.id), ctx);
+      break;
+    }
+    case 'aussetzenWahl': {
+      if (ph.k !== 'karte' || ph.card !== 'aussetzen' || ph.stage !== 'wahl') throw new GameError('Jetzt nicht möglich.');
+      requireTurn(s, pid);
+      const other = playerById(s, a.target);
+      if (!other || other.id === pid) throw new GameError('Bitte einen Mitspieler wählen.');
+      other.aussetzen = true;
+      toast(s, `${label(other)} muss beim nächsten Mal aussetzen!`, 'feld');
       s.phase = { ...ph, stage: 'fertig', until: ctx.now + 2500, info: label(other) };
       break;
     }
@@ -758,7 +834,7 @@ export function playerAction(s: GameState, pid: string, a: PlayerAction, ctx: Ct
       if (!m || m.stage !== 'spiel' || !m.inner) throw new GameError('Gerade läuft kein Minispiel.');
       miniAction(m.inner, pid, a.a, mctx(s, ctx));
       // Striche, Hüpfer und Lenkwerte werden separat (Echtzeit) verteilt – kein voller Versand
-      if (a.a.k === 'strich' || a.a.k === 'hop' || a.a.k === 'raus' || a.a.k === 'lenk') return;
+      if (a.a.k === 'strich' || a.a.k === 'hop' || a.a.k === 'raus' || a.a.k === 'lenk' || a.a.k === 'wurf' || a.a.k === 'laden') return;
       if (!miniDone(m.inner)) miniTick(m.inner, mctx(s, ctx));
       if (miniDone(m.inner)) finishMini(s, ctx);
       break;
@@ -882,7 +958,7 @@ function tickOnce(s: GameState, ctx: Ctx): boolean {
       if (ctx.now < ph.until && !wegBeiBonus) return false;
       const opt = ph.options[0];
       if (!wegBeiBonus) toast(s, `Zeit abgelaufen – es geht ${opt.label}.`, 'info');
-      startMove(s, opt.path, restNach(ph.remaining, opt), !s.bonusRunde, s.bonusRunde ? 'bonus' : 'zug', ctx.now);
+      zieheOption(s, ph, opt, ctx.now);
       return true;
     }
     case 'bonusStart':
@@ -905,7 +981,7 @@ function tickOnce(s: GameState, ctx: Ctx): boolean {
       }
       if (ph.remainingAfter > 0) {
         // Weiche erreicht: Spieler entscheidet über die restlichen Felder neu
-        offerDirections(s, ph.remainingAfter, ctx.now);
+        offerDirections(s, ph.remainingAfter, ctx.now, ph.grund === 'plus2');
         return true;
       }
       onLanded(s, p!, ph.effects, ctx);
@@ -914,6 +990,10 @@ function tickOnce(s: GameState, ctx: Ctx): boolean {
     case 'karteZiehen':
       if (ctx.now < ph.until) return false;
       drawCard(s, ctx);
+      return true;
+    case 'karteGezogen':
+      if (ctx.now < ph.until) return false;
+      endTurn(s, ctx.now);
       return true;
     case 'karte':
       if (ctx.now < ph.until) return false;
@@ -924,6 +1004,9 @@ function tickOnce(s: GameState, ctx: Ctx): boolean {
           startMinigame(s, null, null, ctx);
         } else if (ph.card === 'barrikade') {
           toast(s, 'Zeit abgelaufen – keine Barrikade.', 'info');
+          s.phase = { ...ph, stage: 'fertig', until: ctx.now + 1500, verzichtet: true };
+        } else if (ph.card === 'aussetzen') {
+          toast(s, 'Zeit abgelaufen – niemand muss aussetzen.', 'info');
           s.phase = { ...ph, stage: 'fertig', until: ctx.now + 1500, verzichtet: true };
         } else {
           toast(s, 'Zeit abgelaufen – kein Tausch.', 'info');

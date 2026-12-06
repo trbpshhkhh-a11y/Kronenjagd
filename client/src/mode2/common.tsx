@@ -94,6 +94,8 @@ export interface BoardProps {
   onPick?: (key: string) => void;
   /** Barrikade bauen: Feld antippen, dann ein Nachbarfeld (a = erstes Feld, b = Nachbarfeld) */
   kantenWahl?: { a: number | null; b: number | null; onField: (f: number) => void };
+  /** Mitspieler wählen (Tausch, Aussetzen): Figur antippen */
+  spielerWahl?: { ids: string[]; sel: string | null; onPick: (id: string) => void };
 }
 
 /** Lage einer Barrikade zwischen zwei Feldern: Mitte und Drehung quer zur Strecke */
@@ -119,12 +121,27 @@ export const OPTION_COLORS = ['#66bb6a', '#4fc3f7', '#ffb74d', '#f06292'];
  * Das Brett mit Figuren und Kronen (Positionen in Prozent -> passt zu jeder Auflösung).
  * Mit `onPick` kann der Spieler einen hervorgehobenen Weg direkt auf dem Brett antippen.
  */
-export function BoardLayer({ view, previews, highlight, jump, onPick, kantenWahl }: BoardProps) {
+export function BoardLayer({ view, previews, highlight, jump, onPick, kantenWahl, spielerWahl }: BoardProps) {
   const off = tokenOffsets(view.players);
   const pick = (e: React.MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - r.left;
     const py = e.clientY - r.top;
+    if (spielerWahl) {
+      // Figur antippen: die Figur steht über ihrem Feld (Mitte etwa 4 % der Brett-Höhe höher)
+      const radius = Math.max(30, r.width * 0.035);
+      let best: { id: string; d: number } | null = null;
+      for (const p of view.players) {
+        if (!spielerWahl.ids.includes(p.id) || p.pos <= 0) continue;
+        const { x, y } = fieldXY(p.pos);
+        const fx = ((x + (off.get(p.id) ?? 0)) / 100) * r.width;
+        const fy = ((y - 4) / 100) * r.height;
+        const d = Math.hypot(fx - px, fy - py);
+        if (d <= radius && (!best || d < best.d)) best = { id: p.id, d };
+      }
+      if (best) spielerWahl.onPick(best.id);
+      return;
+    }
     if (kantenWahl) {
       // nächstes Feld (Tippfläche mind. 44 px)
       const radius = Math.max(26, r.width * 0.03);
@@ -149,7 +166,7 @@ export function BoardLayer({ view, previews, highlight, jump, onPick, kantenWahl
     if (best) onPick(best.key);
   };
   return (
-    <div className={`board-wrap ${(onPick && previews?.length) || kantenWahl ? 'pickable' : ''}`} onClick={pick}>
+    <div className={`board-wrap ${(onPick && previews?.length) || kantenWahl || spielerWahl ? 'pickable' : ''}`} onClick={pick}>
       <img className="board-img" src={boardImg} alt="Spielbrett" draggable={false} />
       {/* Bonusrunde: alle Sonderfelder ruhen und sehen wie normale Felder aus */}
       <img className={`board-img board-ruhe ${view.bonusRunde ? 'on' : ''}`} src={ruheImg} alt="" aria-hidden draggable={false} />
@@ -188,7 +205,7 @@ export function BoardLayer({ view, previews, highlight, jump, onPick, kantenWahl
         const { x, y } = fieldXY(p.pos);
         const dx = off.get(p.id) ?? 0;
         return (
-          <div key={p.id} className={`token ${highlight === p.id ? 'turn' : ''} ${jump ? 'jump' : ''}`} style={{ left: `${x + dx}%`, top: `${y}%` }} title={p.name}>
+          <div key={p.id} className={`token ${highlight === p.id ? 'turn' : ''} ${jump ? 'jump' : ''} ${spielerWahl?.ids.includes(p.id) ? (spielerWahl.sel === p.id ? 'gewaehlt' : 'waehlbar') : ''}`} style={{ left: `${x + dx}%`, top: `${y}%` }} title={p.name}>
             <Figur a={p.avatar} color={p.color} title={p.name} laeuft={view.phase.k === 'bewegen' && p.id === view.turnPlayerId} />
           </div>
         );
@@ -263,6 +280,8 @@ export function CrownTable({ view, compact }: { view: BaseView; compact?: boolea
             <span className="grow" style={{ fontWeight: 800, outline: view.turnPlayerId === p.id ? undefined : undefined }}>
               {view.turnPlayerId === p.id ? '▶ ' : ''}{displayName(p)}
             </span>
+            {p.aussetzen && <span className="badge red" title="muss beim nächsten Mal aussetzen">⏸</span>}
+            {p.karten > 0 && <span className="badge ct-karten" title={`${p.karten} Ereigniskarte${p.karten === 1 ? '' : 'n'} auf der Hand`}>🃏{p.karten}</span>}
             {p.bonus > 0 && <span className="badge green">+{p.bonus}</span>}
             <span className="head" style={{ minWidth: '1.6em', textAlign: 'right' }}>{p.kronen}</span>
             <CrownSvg size="1.2em" />
@@ -294,7 +313,13 @@ export function statusText(v: BaseView): string {
       return `Bonusrunde: ${playerName(v, ph.id)} darf ${ph.schritte} ${ph.schritte === 1 ? 'Feld' : 'Felder'} gehen`;
     case 'karteZiehen':
       return `${cur} zieht eine Ereigniskarte`;
+    case 'karteGezogen':
+      return `${cur} hat eine Karte gezogen (geheim)`;
     case 'karte':
+      if (ph.card === 'tausch' && ph.stage === 'wahl') return `${cur} wählt, mit wem getauscht wird …`;
+      if (ph.card === 'tausch' && ph.stage === 'fertig') return ph.verzichtet ? `${cur} tauscht nicht` : `${cur} tauscht mit ${ph.info ?? '…'}`;
+      if (ph.card === 'aussetzen' && ph.stage === 'wahl') return `${cur} wählt, wer aussetzen muss …`;
+      if (ph.card === 'aussetzen' && ph.stage === 'fertig') return ph.info ? `${ph.info} muss beim nächsten Mal aussetzen` : 'Niemand muss aussetzen';
       if (ph.card === 'barrikade' && ph.stage === 'wahl') return `${cur} baut eine Barrikade …`;
       if (ph.card === 'barrikade' && ph.stage === 'fertig') return ph.kante ? `Barrikade zwischen Feld ${ph.kante[0]} und ${ph.kante[1]}` : `${cur} baut keine Barrikade`;
       return `${cur}: ${CARD_TEXT[ph.card].titel}`;

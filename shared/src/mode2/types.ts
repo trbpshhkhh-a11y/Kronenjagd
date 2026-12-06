@@ -11,27 +11,6 @@ export interface Settings {
   kronenZumSieg: number;
   aktiveSpiele: GameId[];
   timer: TimerSettings;
-  /** Rückwärts-Songs: Lieder aus der App, eigene Lieder (vom Gerät der Lobby-Leitung) oder gemischt */
-  songQuelle: SongQuelle;
-}
-
-export type SongQuelle = 'app' | 'eigene' | 'beide';
-
-/** Eigenes Lied: nur Titel und Länge – die Musikdatei bleibt auf dem Gerät, das sie abspielt */
-export interface EigenesLied {
-  id: string;
-  titel: string;
-  kuenstler: string;
-  /** weitere richtige Antworten (aus dem Titel abgeleitet) */
-  aliase: string[];
-  /** Länge des Ausschnitts in Sekunden */
-  dauer: number;
-}
-
-export interface EigeneLieder {
-  /** welches Gerät die Dateien hat und abspielt: 'host' oder die Spieler-ID */
-  von: string;
-  lieder: EigenesLied[];
 }
 
 export interface Player {
@@ -49,6 +28,10 @@ export interface Player {
   bot: BotLevel | null;
   /** selbst gestaltete Spielfigur */
   avatar: Avatar;
+  /** Ereigniskarten auf der Hand (nur der Spieler selbst sieht, welche) */
+  hand: HandKarte[];
+  /** muss beim nächsten Zug aussetzen (Karte „Aussetzen“) */
+  aussetzen: boolean;
   /** Bot-Planung (nur Server-intern, wird nicht verschickt) */
   botAt: number | null;
   botSig: string | null;
@@ -60,8 +43,15 @@ export interface Crown {
   value: 1 | 2;
 }
 
-export type CardId = 'tausch' | 'sprung' | 'kronenNeu' | 'krone' | 'spielWahl' | 'zweiVor' | 'barrikade';
-export const CARDS: CardId[] = ['tausch', 'sprung', 'kronenNeu', 'krone', 'spielWahl', 'zweiVor', 'barrikade'];
+export type CardId = 'tausch' | 'sprung' | 'kronenNeu' | 'krone' | 'spielWahl' | 'zweiVor' | 'barrikade' | 'aussetzen';
+export const CARDS: CardId[] = ['tausch', 'sprung', 'kronenNeu', 'krone', 'spielWahl', 'zweiVor', 'barrikade', 'aussetzen'];
+
+/** Eine Ereigniskarte auf der Hand. Feldersprung: das Zielfeld steht schon beim Ziehen fest. */
+export interface HandKarte {
+  id: string;
+  card: CardId;
+  ziel?: number;
+}
 export const CARD_TEXT: Record<CardId, { titel: string; text: string }> = {
   tausch: { titel: 'Spielertausch', text: 'Du darfst die Position mit einem Mitspieler deiner Wahl tauschen – musst aber nicht.' },
   sprung: { titel: 'Feldersprung', text: 'Springe auf Feld' },
@@ -70,6 +60,7 @@ export const CARD_TEXT: Record<CardId, { titel: string; text: string }> = {
   spielWahl: { titel: 'Spiel aussuchen', text: 'Du darfst ein Minispiel aussuchen. Es wird sofort gespielt.' },
   zweiVor: { titel: '2 Felder vor', text: 'Du darfst 2 Felder weiter nach vorne gehen.' },
   barrikade: { titel: 'Barrikade', text: 'Stell die Barrikade zwischen zwei Felder. Dort kommt niemand vorbei!' },
+  aussetzen: { titel: 'Aussetzen', text: 'Wähle einen Mitspieler: Er muss beim nächsten Mal aussetzen.' },
 };
 
 export interface MiniWrapper {
@@ -96,6 +87,8 @@ export interface MiniResultRow {
 export interface MiniResult {
   bonus: Record<string, number>;
   rows: MiniResultRow[];
+  /** Erster Platz: diese Spieler (IDs) bekommen eine Ereigniskarte auf die Hand */
+  karten?: string[];
 }
 
 export type Phase =
@@ -103,12 +96,15 @@ export type Phase =
   | { k: 'intro'; until: number }
   | { k: 'wuerfeln' }
   | { k: 'gewuerfelt'; wurf: number; bonus: number; total: number; until: number }
-  | { k: 'richtung'; remaining: number; options: MoveOption[]; until: number }
+  /** karte = Bewegung durch eine Karte („2 Felder vor“): ohne Feldeffekte */
+  | { k: 'richtung'; remaining: number; options: MoveOption[]; until: number; karte?: boolean }
   | { k: 'bewegen'; path: number[]; idx: number; remainingAfter: number; effects: boolean; nextAt: number; grund: 'zug' | 'plus2' | 'minus2' | 'bonus' }
   /** Bonusrunde: dieser Spieler darf gleich seine Bonusfelder gehen */
   | { k: 'bonusStart'; id: string; schritte: number; until: number }
   | { k: 'karteZiehen'; until: number }
-  | { k: 'karte'; card: CardId; stage: 'zeigen' | 'wahl' | 'fertig'; until: number; ziel?: number; info?: string; /** true = gelbes Feld statt Ereigniskarte */ feld?: boolean; /** freiwillig nicht getauscht / keine Barrikade gebaut */ verzichtet?: boolean; /** Barrikade: wo sie neu aufgebaut wurde */ kante?: [number, number] }
+  /** Karte gezogen: kommt verdeckt auf die Hand – nur der Spieler selbst sieht sie (über die ID in seiner Hand) */
+  | { k: 'karteGezogen'; until: number; karteId: string }
+  | { k: 'karte'; card: CardId; stage: 'zeigen' | 'wahl' | 'fertig'; until: number; ziel?: number; info?: string; /** true = gelbes Feld statt Ereigniskarte */ feld?: boolean; /** freiwillig nicht getauscht / keine Barrikade gebaut */ verzichtet?: boolean; /** Barrikade: wo sie neu aufgebaut wurde */ kante?: [number, number]; /** von der Hand ausgespielt */ ausHand?: boolean }
   | { k: 'minispiel' }
   | { k: 'sieg'; winner: string };
 
@@ -147,14 +143,17 @@ export interface GameState {
   trail: number[];
   /** Barrikade zwischen zwei Nachbarfeldern (dort kommt niemand vorbei), null = keine */
   barrikade: [number, number] | null;
+  /** fortlaufende Nummer für Handkarten-IDs */
+  kartenSeq: number;
+  /** Zug (turnNo), in dem der aktuelle Spieler schon eine Karte ausgespielt hat */
+  ausgespieltIm: number | null;
+  /** Eine Handkarte wird gerade abgewickelt: danach würfelt derselbe Spieler */
+  kartenZug: boolean;
   /**
    * Bonusrunde nach einem Minispiel: alle gehen nacheinander ihre Bonusfelder
    * (ab dem Spieler, der dran war). Sonderfelder ruhen in dieser Zeit.
    */
   bonusRunde: BonusRunde | null;
-  /** eigene Lieder für Rückwärts-Songs (nur Titel) */
-  eigeneLieder: EigeneLieder | null;
-  eigeneDeck: import('../deck').DeckState | null;
 }
 
 export interface BonusRunde {
@@ -164,6 +163,8 @@ export interface BonusRunde {
   queue: string[];
   /** wer gerade geht */
   mover: string | null;
+  /** Minispiel kam von einer ausgespielten Karte: danach würfelt der Spieler, der sie gespielt hat */
+  zurueck?: boolean;
 }
 
 export interface Ctx {

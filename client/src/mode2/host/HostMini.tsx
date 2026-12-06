@@ -4,8 +4,8 @@ import { useLeft, playerName, playerOf, usePortrait, displayName } from '../comm
 import { LiveDrawing } from '../LiveDrawing';
 import { FlunkerHost } from '../games/Flunker';
 import { HuehnerHost } from '../games/Huehner';
+import { GaenseHost } from '../games/Gaense';
 import { FlitzerHost } from '../games/Flitzer';
-import { SongsHost } from '../games/Songs';
 import { GameSlotMachine } from '../../components/SlotMachine';
 import { RulesContent } from '../../components/Rules';
 import { TimerRing, Dot } from '../../components/ui';
@@ -63,6 +63,7 @@ export function HostMini({ v, send }: { v: HostView; send: Send }) {
           <div className="stack" style={{ alignItems: 'center', gap: 20 }}>
             <Confetti duration={3000} />
             <h2 style={{ fontSize: 56 }}>Rangliste – gleich geht’s in die Bonusrunde</h2>
+            {m.result.karten && m.result.karten.length > 0 && <p style={{ fontSize: 32, margin: 0 }}>Der erste Platz bekommt eine Ereigniskarte (verdeckt auf die Hand).</p>}
             <div className="stack" style={{ width: P ? '100%' : 1200, gap: 12 }}>
               {m.result.rows.map((r, i) => (
                 <div key={i} className="list-item" style={{ fontSize: 38 }}>
@@ -70,6 +71,7 @@ export function HostMini({ v, send }: { v: HostView; send: Send }) {
                   <span className="head grow">{r.label}{r.members.length > 1 && <span className="small muted"> ({r.members.join(' & ')})</span>}</span>
                   <span>{r.anzeige ?? `${r.punkte} Punkte`}</span>
                   <span className="badge green" style={{ fontSize: 34 }}>+{r.bonus} Felder</span>
+                  {m.result!.karten?.length ? r.bonus > 0 && r.bonus === Math.max(...m.result!.rows.map((x) => x.bonus)) && <span className="badge gold" style={{ fontSize: 30 }}>🃏 + Karte</span> : null}
                 </div>
               ))}
             </div>
@@ -249,12 +251,12 @@ function GameView({ v, inner }: { v: HostView; inner: any }) {
       return <MalHost v={v} inner={inner} />;
     case 'flunker':
       return <FlunkerHost v={v} inner={inner} portrait={P} />;
-    case 'songs':
-      return <SongsHost v={v} inner={inner} portrait={P} />;
     case 'huehner':
       return <HuehnerHost v={v} inner={inner} portrait={P} />;
     case 'flitzer':
       return <FlitzerHost key={inner.startAt} v={v} inner={inner} portrait={P} />;
+    case 'gaense':
+      return <GaenseHost key={inner.seed} v={v} inner={inner} portrait={P} />;
     case 'zahlen':
       return (
         <div className="stack" style={{ alignItems: 'center', gap: 26 }}>

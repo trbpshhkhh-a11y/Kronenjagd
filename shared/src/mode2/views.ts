@@ -3,7 +3,7 @@
  * Tokens und geheime Inhalte (Begriffe, geheime Zahl, Lösungen vor dem Aufdecken)
  * werden hier herausgefiltert.
  */
-import type { GameState, Phase, Settings, Crown, Toast, MiniResult } from './types';
+import type { GameState, Phase, Settings, Crown, Toast, MiniResult, HandKarte } from './types';
 import type { GameId } from '../games';
 import type { Team } from '../teams';
 import { miniHostView, miniPlayerView, MCtx } from './minigames';
@@ -22,6 +22,10 @@ export interface PublicPlayer {
   start: number;
   bot: BotLevel | null;
   avatar: Avatar;
+  /** Anzahl Ereigniskarten auf der Hand (welche, sieht nur der Spieler selbst) */
+  karten: number;
+  /** muss beim nächsten Zug aussetzen */
+  aussetzen: boolean;
 }
 
 export interface MiniView {
@@ -58,10 +62,10 @@ export interface BaseView {
   turnNo: number;
   /** Bonusrunde nach einem Minispiel (Sonderfelder ruhen), sonst null */
   bonusRunde: { mover: string | null; queue: string[] } | null;
-  /** eigene Lieder der Lobby-Leitung: welches Gerät sie abspielt und wie viele (Titel bleiben geheim) */
-  eigeneLieder: { von: string; anzahl: number } | null;
   /** Barrikade zwischen zwei Nachbarfeldern, null = keine */
   barrikade: [number, number] | null;
+  /** Hat der Spieler, der dran ist, in diesem Zug schon eine Karte ausgespielt? */
+  kartenGespielt: boolean;
 }
 
 export interface HostView extends BaseView {
@@ -73,10 +77,14 @@ export interface PlayerView extends BaseView {
   me: PublicPlayer;
   /** Darf dieser Spieler die Lobby leiten (Einstellungen, Bots, Start …)? */
   iAmLeader: boolean;
+  /** eigene Ereigniskarten auf der Hand */
+  hand: HandKarte[];
 }
 
 const pub = (s: GameState): PublicPlayer[] =>
-  s.players.map(({ id, name, color, connected, kronen, bonus, pos, start, bot, avatar }) => ({ id, name, color, connected, kronen, bonus, pos, start, bot, avatar }));
+  s.players.map(({ id, name, color, connected, kronen, bonus, pos, start, bot, avatar, hand, aussetzen }) => ({
+    id, name, color, connected, kronen, bonus, pos, start, bot, avatar, karten: hand?.length ?? 0, aussetzen: !!aussetzen,
+  }));
 
 function base(s: GameState, now: number): BaseView {
   return {
@@ -98,8 +106,8 @@ function base(s: GameState, now: number): BaseView {
     leaderId: s.leaderId,
     turnNo: s.turnNo,
     bonusRunde: s.bonusRunde ? { mover: s.bonusRunde.mover, queue: [...s.bonusRunde.queue] } : null,
-    eigeneLieder: s.eigeneLieder ? { von: s.eigeneLieder.von, anzahl: s.eigeneLieder.lieder.length } : null,
     barrikade: s.barrikade ?? null,
+    kartenGespielt: s.ausgespieltIm !== null && s.ausgespieltIm === s.turnNo,
   };
 }
 
@@ -121,7 +129,8 @@ export function viewForPlayer(s: GameState, playerId: string, now: number): Play
   const all = pub(s);
   const me = all.find((p) => p.id === playerId);
   if (!me) return null;
-  const v: PlayerView = { ...base(s, now), role: 'player', me, iAmLeader: canLead(s, playerId) };
+  const hand = (s.players.find((p) => p.id === playerId)?.hand ?? []).map((k) => ({ ...k }));
+  const v: PlayerView = { ...base(s, now), role: 'player', me, iAmLeader: canLead(s, playerId), hand };
   if (s.mini) {
     const c: MCtx = { s, teams: s.mini.teams, rng: () => 0, now, noScreen: !s.hostConnected };
     v.mini = { ...miniBase(s), inner: s.mini.inner ? miniPlayerView(s.mini.inner, playerId, c) : null };

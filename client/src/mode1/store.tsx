@@ -23,6 +23,8 @@ export interface M1State {
   phase: M1Phase;
   players: M1Player[];
   crown: number | null;
+  /** Startposition der Barrikade (zwischen zwei Nachbarfeldern) – danach setzen die Spieler sie selbst um */
+  barrikade?: [number, number] | null;
   kronenZiel: number | null;
   slfTimer: number | null;
   gameDeck: DeckState;
@@ -30,8 +32,6 @@ export interface M1State {
   game: M1Game | null;
   lastBonus: Record<string, number> | null;
   winner: string | null;
-  /** Rückwärts-Songs: Lieder aus der App, eigene Lieder (auf diesem Gerät) oder gemischt */
-  songQuelle?: 'app' | 'eigene' | 'beide';
 }
 
 const KEY = 'kj_mode1_v1';

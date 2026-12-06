@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   cryptoRng, drawStartFields, drawCrownField, drawNextGame, gameById, makeTeams, GAMES, computeBonus, GameResult, addBonus, GameId,
-  BRETT_GAME_IDS, isPlayable,
+  BRETT_GAME_IDS, isPlayable, alleKanten, pick, erstePlaetze,
 } from '@kronen/shared';
 import { useM1, M1State, nameOf } from './store';
 import { SlotRoller, FIELD_NUMBERS } from '../components/Roller';
 import { GameSlotMachine } from '../components/SlotMachine';
-import { EigeneLiederFenster } from '../components/EigeneLieder';
-import { liederLaden } from '../lib/eigeneLieder';
 import { FieldBadge, Confirm, Modal, Stepper } from '../components/ui';
 import { CrownSvg } from '../components/icons';
 import { Confetti } from '../components/Decor';
@@ -172,9 +170,14 @@ function StartDraw() {
       <div className="row center">
         {!allDone && <button className="btn ghost" onClick={() => setRevealed(s.players.length)}>Überspringen</button>}
         <button className="btn gold big" disabled={!allDone} onClick={() => update((d) => {
-          d.crown = drawCrownField(cryptoRng, null, d.players.map((p) => p.start).filter((f): f is number => f !== null));
+          const starts = d.players.map((p) => p.start).filter((f): f is number => f !== null);
+          d.crown = drawCrownField(cryptoRng, null, starts);
+          // Startposition der Barrikade: nicht direkt an einem Startfeld oder an der Krone
+          const belegt = new Set([...starts, d.crown]);
+          const frei = alleKanten().filter(([a, b]) => !belegt.has(a) && !belegt.has(b));
+          d.barrikade = pick(cryptoRng, frei);
           d.phase = 'crownDraw';
-        })}>👑 Weiter: Krone auslosen</button>
+        })}>👑 Weiter: Krone und Barrikade auslosen</button>
       </div>
     </div>
   );
@@ -202,6 +205,15 @@ function CrownDraw() {
       <TopBar />
       <div className="panel" style={{ marginTop: 20 }}>
         <CrownReveal field={s.crown!} onDone={() => setDone(true)} />
+        {done && s.barrikade && (
+          <div className="stack center" style={{ alignItems: 'center', marginTop: 16, animation: 'pop .4s' }}>
+            <h2>Die Barrikade steht zwischen</h2>
+            <div className="row center" style={{ gap: 12 }}>
+              <FieldBadge n={s.barrikade[0]} size="lg" /> <span className="head" style={{ fontSize: '1.6em' }}>und</span> <FieldBadge n={s.barrikade[1]} size="lg" />
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>Stellt sie quer auf die Linie zwischen den beiden Feldern.</p>
+          </div>
+        )}
       </div>
       <div className="row center">
         <button className="btn gold big" disabled={!done} onClick={() => update((d) => void (d.phase = 'overview'))}>Weiter zur Übersicht</button>
@@ -373,7 +385,6 @@ function Overview() {
                 </span>
               )}
             </div>
-            <M1SongQuelle />
             <button className="btn big" onClick={() => setSettings(false)}>Fertig</button>
           </div>
         </Modal>
@@ -495,11 +506,17 @@ function Result() {
   const { s, update } = useM1();
   const g = s.game ? gameById(s.game.id) : null;
   const rows = s.players.filter((p) => (s.lastBonus?.[p.id] ?? 0) > 0 || p.bonus > 0);
+  const sieger = erstePlaetze(s.lastBonus ?? {}).map((id) => nameOf(s, id));
   return (
     <div className="screen">
       <TopBar title={g ? `${g.name} – Ergebnis` : 'Ergebnis'} />
       <Confetti duration={2500} />
       <div className="panel stack">
+        {sieger.length > 0 && (
+          <div className="badge gold" style={{ alignSelf: 'flex-start', fontSize: '1.05em', padding: '6px 12px' }}>
+            🃏 Erster Platz: {sieger.join(' & ')} {sieger.length === 1 ? 'zieht' : 'ziehen je'} eine Ereigniskarte (verdeckt auf die Hand)
+          </div>
+        )}
         <span className="bonus-kicker" style={{ alignSelf: 'flex-start' }}>Bonusrunde</span>
         <h2>Jetzt gehen alle ihre Bonusfelder</h2>
         <p style={{ margin: 0 }}>
@@ -551,39 +568,3 @@ function Winner() {
 }
 
 export type { GameId };
-
-/** Einstellung Rückwärts-Songs (Modus 1): eigene Lieder liegen auf diesem Gerät */
-function M1SongQuelle() {
-  const { s, update } = useM1();
-  const [anzahl, setAnzahl] = useState<number | null>(null);
-  const [fenster, setFenster] = useState(false);
-  useEffect(() => {
-    liederLaden().then((l) => setAnzahl(l.length));
-  }, [fenster]);
-  const q = s.songQuelle ?? 'app';
-  const opt = (k: 'app' | 'eigene' | 'beide', label: string, disabled = false) => (
-    <button key={k} className={`gchip ${q === k ? 'on' : ''}`} disabled={disabled} onClick={() => update((d) => void (d.songQuelle = k))}>
-      {q === k ? '✓' : '–'} {label}
-    </button>
-  );
-  return (
-    <div className="stack" style={{ gap: 6 }}>
-      <span>Rückwärts-Songs</span>
-      <div className="game-chips">
-        {opt('app', 'Lieder aus der App')}
-        {opt('eigene', `Eigene Lieder (${anzahl ?? '…'})`, !anzahl)}
-        {opt('beide', 'Gemischt', !anzahl)}
-      </div>
-      <button className="btn sm" onClick={() => setFenster(true)}>🎵 Eigene Lieder verwalten</button>
-      {fenster && (
-        <EigeneLiederFenster
-          onClose={() => setFenster(false)}
-          onFertig={(l) => {
-            setFenster(false);
-            update((d) => void (d.songQuelle = l.length ? (d.songQuelle && d.songQuelle !== 'app' ? d.songQuelle : 'eigene') : 'app'));
-          }}
-        />
-      )}
-    </div>
-  );
-}

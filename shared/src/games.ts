@@ -12,7 +12,7 @@ export type GameId =
   | 'flunker'
   | 'huehner'
   | 'flitzer'
-  | 'songs';
+  | 'gaense';
 
 /** einzel = jeder für sich, zweier = Zweier-Teams (ggf. ein Dreierteam), zweiTeams = 2 Teams */
 export type TeamMode = 'einzel' | 'zweier' | 'zweiTeams';
@@ -232,19 +232,19 @@ export const GAMES: GameDef[] = [
     app: ['Wer nicht ins Ziel kommt, wird nach geschafften Runden gewertet.'],
   },
   {
-    id: 'songs', nr: 14, name: 'Rückwärts-Songs', teamMode: 'einzel', minPlayers: 2,
+    id: 'gaense', nr: 14, name: 'Gänsejagd', teamMode: 'einzel', minPlayers: 2, nurOnline: true,
     rules: {
-      utensilien: 'Lautsprecher (Fernseher oder Handy), mit Spielbrett: Zettel und Stift',
-      teams: 'Jeder für sich',
+      utensilien: 'nur eure Handys (im Querformat)',
+      teams: 'Jeder gegen jeden',
       ablauf: [
-        'Die App spielt ein bekanntes Lied rückwärts ab – Weihnachtslieder, Kinderlieder und Klassiker.',
-        'Jeder überlegt für sich, welches Lied das ist, und loggt den Titel ein (mit Spielbrett: aufschreiben).',
-        'Danach wird aufgelöst und das Lied vorwärts gespielt. Wer richtig lag, bekommt einen Punkt.',
-        'Insgesamt werden 5 Lieder erraten.',
+        'Über den Winterhimmel fliegen Gänse – nah, mittel und weit weg. Tippe auf eine Gans, um sie mit einem Schneeball zu treffen.',
+        'Je weiter weg, desto mehr Punkte: nah 5, mittel 10, weit 25. Die seltene Goldgans bringt 50 Punkte.',
+        'Vorsicht beim Rotkehlchen: Wer es trifft, verliert 25 Punkte!',
+        'Du hast 6 Schneebälle, danach musst du nachladen. Nach 45 Sekunden zählen die Punkte.',
       ],
-      gewinn: 'Jeder Mitspieler darf die Anzahl seiner richtig erkannten Lieder direkt nach dem Spiel vorgehen (Bonusrunde).',
+      gewinn: 'Bonusfelder nach Platz (direkt nach dem Spiel gehen, Bonusrunde): 1. Platz 5, 2. Platz 4, 3. Platz 3, 4. Platz 2, 5. Platz 1.',
     },
-    app: ['Der Titel wird auf dem Handy eingetippt und eingeloggt – kleine Tippfehler und Teiltitel (z. B. „Tannenbaum“) zählen trotzdem. Das Lied läuft auf dem Hauptscreen (ohne Hauptscreen auf jedem Handy) mehrmals hintereinander.'],
+    app: ['Alle sehen dieselben Vögel zur selben Zeit – jede Gans kann jeder für sich treffen. Nachladen: Knopf „Nachladen“ (am Laptop auch Leertaste).'],
   },
 ];
 

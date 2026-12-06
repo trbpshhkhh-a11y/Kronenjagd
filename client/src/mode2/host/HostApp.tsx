@@ -14,7 +14,7 @@ import { HostMini } from './HostMini';
 import { EventCardScene } from '../../components/EventCard';
 import { emitStroke } from '../LiveDrawing';
 import { emitRt } from '../rtBus';
-import { PlayerShelf, SettingsButton, GiftTag, useEigeneLiederSync } from '../LobbyParts';
+import { PlayerShelf, SettingsButton, GiftTag } from '../LobbyParts';
 
 export default function HostApp() {
   const r = useRoute();
@@ -87,8 +87,6 @@ type Send = ReturnType<typeof useConnection>['send'];
 function Lobby({ v, send, error, clearError, onClose }: { v: HostView; send: Send; error: string | null; clearError: () => void; onClose: () => void }) {
   const portrait = usePortrait();
   const [ask, setAsk] = useState(false);
-  // Der Hauptscreen leitet die Lobby: seine gespeicherten eigenen Lieder melden
-  useEigeneLiederSync(v, send, true, 'host');
   useEffect(() => {
     if (!error) return;
     const t = setTimeout(clearError, 4000);
@@ -147,7 +145,7 @@ function Game({ v, send, onExit }: { v: HostView; send: Send; onExit: () => void
       {ph.k === 'intro' && <Intro v={v} send={send} />}
       {ph.k === 'gewuerfelt' && <DiceOverlay v={v} />}
       {ph.k === 'bonusStart' && <Overlay dim={0.3}><BonusAnsage v={v} big /></Overlay>}
-      {(ph.k === 'karteZiehen' || (ph.k === 'karte' && !(ph.card === 'barrikade' && ph.stage !== 'zeigen'))) && <CardOverlay v={v} />}
+      {(ph.k === 'karteZiehen' || ph.k === 'karteGezogen' || (ph.k === 'karte' && !(ph.stage !== 'zeigen' && (ph.card === 'barrikade' || ph.card === 'tausch' || ph.card === 'aussetzen')))) && <CardOverlay v={v} />}
       {showMini && <HostMini v={v} send={send} />}
       {ph.k === 'sieg' && <Victory v={v} send={send} onExit={onExit} />}
     </>
@@ -266,6 +264,7 @@ function CardOverlay({ v }: { v: HostView }) {
   const ph = v.phase;
   const name = playerName(v, v.turnPlayerId);
   const feld = ph.k === 'karte' && !!ph.feld;
+  const ausHand = ph.k === 'karte' && !!ph.ausHand;
   return (
     <Overlay dim={0.55}>
       <div className={portrait ? 'stack' : 'row'} style={{ gap: 70, alignItems: 'center' }}>
@@ -276,10 +275,13 @@ function CardOverlay({ v }: { v: HostView }) {
           ziel={ph.k === 'karte' ? ph.ziel : undefined}
           info={ph.k === 'karte' ? ph.info : undefined}
           drawing={ph.k === 'karteZiehen'}
+          ohneStapel={ausHand}
         />
         <div className="panel dark stack" style={{ maxWidth: 560, fontSize: 36 }}>
           <h2 className="gold">{name}</h2>
           {ph.k === 'karteZiehen' && <p>zieht eine Ereigniskarte …</p>}
+          {ph.k === 'karteGezogen' && <p>hat eine Ereigniskarte gezogen. Sie kommt verdeckt auf die Hand – erst beim Ausspielen sehen alle, welche es ist.</p>}
+          {ausHand && ph.k === 'karte' && ph.stage === 'zeigen' && <p>spielt eine Karte aus!</p>}
           {feld && ph.k === 'karte' && ph.stage !== 'fertig' && <p>ist auf einem gelben Feld gelandet und darf die Position mit einem Mitspieler tauschen.</p>}
           {ph.k === 'karte' && ph.stage === 'wahl' && ph.card === 'tausch' && <p>wählt, mit wem getauscht wird – oder tauscht nicht …</p>}
           {ph.k === 'karte' && ph.stage === 'wahl' && ph.card === 'spielWahl' && <p>sucht ein Minispiel aus …</p>}
