@@ -19,6 +19,7 @@ import { normalize, startsWithLetter, fuzzyEquals } from '../text';
 import { flunkerImpl, type FlunkerState } from './flunker';
 import { huehnerImpl, type HuehnerState } from './huehner/game';
 import { gaenseImpl, type GaenseState } from './gaense/game';
+import { gleichImpl, type GleichState } from './gleich';
 import { flitzerImpl, flitzerAdvance, flitzerSnapshot, type FlitzerState } from './flitzer/game';
 
 export interface MCtx extends Ctx {
@@ -184,7 +185,7 @@ export interface BegriffeState {
   botInfo: BotInfo | null;
 }
 
-export type MiniInner = G7State | KopfState | StirnState | GegenState | SlfState | SchaetzState | MalState | ZahlenState | WissenState | BegriffeState | FlunkerState | HuehnerState | FlitzerState | GaenseState;
+export type MiniInner = G7State | KopfState | StirnState | GegenState | SlfState | SchaetzState | MalState | ZahlenState | WissenState | BegriffeState | FlunkerState | HuehnerState | FlitzerState | GaenseState | GleichState;
 
 /** Aktionen der Spieler in Minispielen */
 export type MiniAction =
@@ -211,6 +212,7 @@ export type MiniAction =
   | { k: 'lenk'; a: number; m: number }
   | { k: 'wurf'; x: number; y: number; t: number }
   | { k: 'laden'; t: number }
+  | { k: 'gleichBegriffe'; begriffe: string[]; fertig?: boolean }
   /** nur Bots: simulierte Fähigkeit (Erfolg ausgewürfelt), wird im Minispiel aufgelöst */
   | { k: 'skill'; success: boolean }
   /** nur Bots als Kenner bei Zahlen erraten */
@@ -1077,6 +1079,7 @@ const IMPLS: Record<GameId, Impl<any>> = {
   flunker: flunkerImpl,
   huehner: huehnerImpl,
   gaense: gaenseImpl,
+  gleich: gleichImpl,
   flitzer: flitzerImpl,
 };
 

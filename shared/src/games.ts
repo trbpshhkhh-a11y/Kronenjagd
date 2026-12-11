@@ -12,7 +12,8 @@ export type GameId =
   | 'flunker'
   | 'huehner'
   | 'flitzer'
-  | 'gaense';
+  | 'gaense'
+  | 'gleich';
 
 /** einzel = jeder für sich, zweier = Zweier-Teams (ggf. ein Dreierteam), zweiTeams = 2 Teams */
 export type TeamMode = 'einzel' | 'zweier' | 'zweiTeams';
@@ -245,6 +246,21 @@ export const GAMES: GameDef[] = [
       gewinn: 'Bonusfelder nach Platz (direkt nach dem Spiel gehen, Bonusrunde): 1. Platz 5, 2. Platz 4, 3. Platz 3, 4. Platz 2, 5. Platz 1.',
     },
     app: ['Alle sehen dieselben Vögel zur selben Zeit – jede Gans kann jeder für sich treffen. Nachladen: Knopf „Nachladen“ (am Laptop auch Leertaste).'],
+  },
+  {
+    id: 'gleich', nr: 15, name: 'Gleichgedacht', teamMode: 'einzel', minPlayers: 3,
+    rules: {
+      utensilien: 'Zettel und Stift für jeden',
+      teams: 'Jeder für sich',
+      ablauf: [
+        'Die App zeigt eine Kategorie, z. B. „Etwas, das an einem Weihnachtsbaum hängt“.',
+        'Jeder schreibt in 40 Sekunden 3 Begriffe dazu auf – am besten die, an die auch die anderen denken.',
+        'Dann wird verglichen: Für jeden Mitspieler, der denselben Begriff hat, gibt es 1 Punkt.',
+        'Es gibt 3 Runden mit verschiedenen Kategorien. Die Punkte werden zusammengezählt.',
+      ],
+      gewinn: 'Bonusfelder nach Platz (direkt nach dem Spiel gehen, Bonusrunde): 1. Platz 5, 2. Platz 4, 3. Platz 3, 4. Platz 2, 5. Platz 1.',
+    },
+    app: ['Die Begriffe werden ins Handy getippt. Gleiche Begriffe erkennt die App selbst – auch mit kleinen Tippfehlern, mit Artikel oder in der Mehrzahl.'],
   },
 ];
 

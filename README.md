@@ -80,6 +80,8 @@ Optional kannst du unter **Settings → Secrets and variables → Actions → Va
 4. Nach jedem Spiel tragt ihr die Ergebnisse ein. Die App berechnet daraus die **Bonusfelder** und zeigt, wer den **ersten Platz** hat: Er zieht eine Ereigniskarte (bei Gleichstand jeder Erstplatzierte). Die werden sofort in der **Bonusrunde** gegangen: zuerst, wer vor dem Minispiel dran war, dann der Reihe nach. Alle Sonderfelder ruhen dabei. Danach ist ganz normal der Nächste dran.
 5. **Geheime Inhalte** (Montagsmaler, Begriffe erklären, Zahlen erraten) erscheinen nie auf dem Hauptscreen. Die App zeigt einen **QR-Code**: Der Zeichner/Erklärer/Kenner scannt ihn mit dem eigenen Handy. Der Inhalt steckt verschlüsselt in der URL, dafür ist kein Server nötig. Alternativ gibt es „Auf diesem Gerät anzeigen“ mit Gedrückthalten.
 
+**Gleichgedacht (beide Modi):** Ein eigenes Partyspiel nach dem Prinzip „Denk wie die anderen“: 3 Runden, je eine Kategorie (z. B. „Etwas, das an einem Weihnachtsbaum hängt“). Jeder schreibt in 40 Sekunden 3 Begriffe auf. Für jeden Mitspieler mit demselben Begriff gibt es 1 Punkt (eigene Doppelungen zählen einmal). Bonusfelder nach Platz (5 / 4 / 3 / 2 / 1). Mit Spielbrett zeigt die App Kategorie und Timer, verglichen wird laut, am Ende werden die Punkte eingetragen. In der App tippt jeder seine Begriffe ein; gleiche Begriffe erkennt die App selbst (mit oder ohne Artikel, Einzahl/Mehrzahl, Umlaute wie „Gans/Gänse“, bei längeren Wörtern ein Tippfehler). Bots wählen aus typischen Antworten der Kategorie (`shared/src/content/gleichgedacht.ts`), schwere Bots eher die naheliegenden. Ab 3 Spielern.
+
 **Ereigniskarten am Brett:** Gezogene Karten nimmt man verdeckt auf die Hand. Wer dran ist, darf vor dem Würfeln eine Karte ausspielen – erst dann sehen alle, welche es ist.
 
 Der Spielstand liegt im `localStorage`. Versehentliches Neuladen schadet also nicht.
@@ -128,6 +130,7 @@ shared/                      Gemeinsame Typen + komplette Spiellogik (reine Funk
   src/mode2/huehner/         Hühnerhüpfer: Welt aus Startwert, Huhn-Steuerung, Server-Teil
   src/mode2/flitzer/         Turbo-Flitzer: Strecken, Fahrphysik, Rundenzählung, Server-Teil
   src/mode2/gaense/          Gänsejagd: Himmel aus Startwert, Treffer-Prüfung, Server-Teil
+  src/mode2/gleich.ts        Gleichgedacht (Runden, Vergleich der Begriffe, Wertung)
   src/mode2/bots.ts          Bot-Entscheidungen (nur aus der eigenen Spieleransicht)
   src/mode2/views.ts         viewForHost / viewForPlayer: was welches Gerät sehen darf
   src/mode2/constants.ts     Schaltbare Regel-Annahmen (siehe unten)
@@ -144,7 +147,7 @@ client/                      React + Vite + TypeScript (beide Modi, PWA)
 ```
 
 ### Inhalte erweitern
-Die Pools liegen in `shared/src/content/*.ts`, ein Eintrag pro Zeile. Für Bots gibt es zusätzlich `slfAntworten.ts` (Antworten für Stadt Land Fluss je Kategorie) und `zahlenHinweise.ts` (Hinweisbegriffe von klein bis groß für „Zahlen erraten“). Neue Einträge einfach anhängen. Innerhalb einer Sitzung wiederholt sich nichts, bis ein Pool leer ist. Dann wird er neu gemischt. Die Tests prüfen Mindestgrößen und Duplikate.
+Die Pools liegen in `shared/src/content/*.ts`, ein Eintrag pro Zeile. Für Bots gibt es zusätzlich `slfAntworten.ts` (Antworten für Stadt Land Fluss je Kategorie) und `zahlenHinweise.ts` (Hinweisbegriffe von klein bis groß für „Zahlen erraten“). Die Kategorien für „Gleichgedacht“ stehen in `gleichgedacht.ts`, jeweils mit typischen Antworten (häufige zuerst). Neue Einträge einfach anhängen. Innerhalb einer Sitzung wiederholt sich nichts, bis ein Pool leer ist. Dann wird er neu gemischt. Die Tests prüfen Mindestgrößen und Duplikate.
 
 ### Feldkoordinaten / Brett austauschen
 - **`/#/dev/avatare`** zeigt viele Zufallsfiguren (zum Prüfen der Avatar-Zeichnungen).

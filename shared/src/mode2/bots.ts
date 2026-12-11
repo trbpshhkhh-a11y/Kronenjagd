@@ -14,6 +14,7 @@ import { BOT_ERFOLG, BOT_GAME7_EINLOGGEN, BOT_VERZOEGERUNG, BotLevel } from './c
 import { BOARD, alleKanten, boardOhne, distanceToNearest, fieldType, gleicheKante, kante, kuerzesterWeg } from '../board';
 import { ZAHLEN_HINWEISE } from '../content/zahlenHinweise';
 import { SLF_ANTWORTEN } from '../content/slfAntworten';
+import { GLEICH_KATEGORIEN } from '../content/gleichgedacht';
 import { startsWithLetter } from '../text';
 
 export interface BotPlan {
@@ -204,8 +205,25 @@ export function chooseKarte(v: PlayerView, level: BotLevel): string | null {
   return v.hand.length >= 3 ? bewertet[0].k.id : null;
 }
 
+/**
+ * „Gleichgedacht“: 3 Begriffe aus den typischen Antworten der Kategorie. Schwere Bots wählen
+ * eher die naheliegenden (oben in der Liste), leichte eher irgendeine.
+ */
+export function gleichBotBegriffe(kategorie: string, level: BotLevel, rng: Rng): string[] {
+  const liste = GLEICH_KATEGORIEN.find((k) => k.kategorie === kategorie)?.antworten ?? [];
+  const reichweite = level === 'schwer' ? 5 : level === 'mittel' ? 8 : liste.length;
+  const out: string[] = [];
+  for (let tries = 0; out.length < 3 && tries < 50; tries++) {
+    // gewichtete Wahl: vordere Einträge häufiger
+    const i = Math.min(liste.length - 1, Math.floor(Math.pow(rng(), level === 'leicht' ? 1 : 1.6) * Math.min(reichweite + 2, liste.length)));
+    const w = liste[i];
+    if (w && !out.includes(w)) out.push(w);
+  }
+  return out;
+}
+
 /** Spiele, die Bots gut spielen können */
-export const BOT_FREUNDLICH: GameId[] = ['schaetzen', 'wissen', 'kopfrechnen', 'gegenstaende', 'slf', 'zahlen', 'flunker', 'huehner', 'flitzer', 'gaense'];
+export const BOT_FREUNDLICH: GameId[] = ['schaetzen', 'wissen', 'kopfrechnen', 'gegenstaende', 'slf', 'zahlen', 'flunker', 'huehner', 'flitzer', 'gaense', 'gleich'];
 
 export function chooseGame(v: PlayerView, rng: Rng): GameId {
   const good = v.playableGames.filter((g) => BOT_FREUNDLICH.includes(g));
@@ -309,6 +327,14 @@ function miniPlan(v: PlayerView, level: BotLevel, opts: BotOptions): BotPlan | n
         };
       }
       return null;
+    }
+    case 'gleich': {
+      if (inner.stage !== 'schreiben' || inner.ichFertig) return null;
+      return {
+        sig: `gleich-${inner.runde}`,
+        delay: before(speed(level, [9000, 26000]), inner.until, now, 3000),
+        act: (rng) => mini({ k: 'gleichBegriffe', begriffe: gleichBotBegriffe(inner.kategorie, level, rng), fertig: true }),
+      };
     }
     case 'slf': {
       if (inner.stage === 'pruefung') {

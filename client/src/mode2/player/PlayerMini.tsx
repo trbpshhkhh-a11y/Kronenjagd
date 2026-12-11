@@ -161,6 +161,12 @@ function PublicInfo({ v, inner }: { v: PlayerView; inner: any }) {
       );
     case 'slf':
       return inner.stage !== 'pruefung' ? <p className="center small">Schreiben: {inner.abgegeben.length}/{v.players.length}</p> : null;
+    case 'gleich':
+      return (
+        <div className="row center" style={{ gap: 6 }}>
+          {inner.tabelle.map((r: any) => <span key={r.id} className="chip">{r.name}: <b className="gold">{r.punkte}</b></span>)}
+        </div>
+      );
     case 'zahlen':
       return (
         <div className="stack" style={{ gap: 8 }}>
@@ -264,6 +270,8 @@ function Inner({ v, send, inner }: { v: PlayerView; send: Send; inner: any }) {
       return <GegenPlayer v={v} send={send} inner={inner} />;
     case 'slf':
       return <SlfPlayer v={v} send={send} inner={inner} />;
+    case 'gleich':
+      return <GleichPlayer key={inner.runde} v={v} send={send} inner={inner} />;
     case 'schaetzen':
       return (
         <div className="stack">
@@ -454,6 +462,65 @@ function SlfPlayer({ v, send, inner }: { v: PlayerView; send: Send; inner: any }
         </div>
       ))}
       {inner.ichFertig ? <p className="center badge green">✔ Fertig – warte auf die anderen</p> : <button className="btn green big" onClick={() => act(send, { k: 'fertig' })}>Fertig mit Prüfen</button>}
+    </div>
+  );
+}
+
+function GleichPlayer({ v, send, inner }: { v: PlayerView; send: Send; inner: any }) {
+  const [begriffe, setBegriffe] = useState<string[]>(() => {
+    const m = (inner.meineBegriffe as string[]) ?? [];
+    return [m[0] ?? '', m[1] ?? '', m[2] ?? ''];
+  });
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  // Zwischenstand speichern (zählt auch, wenn die Zeit abläuft)
+  const push = (b: string[]) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => act(send, { k: 'gleichBegriffe', begriffe: b }), 400);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const kopf = (
+    <div className="card center stack" style={{ alignItems: 'center', gap: 6 }}>
+      <span className="badge">Runde {inner.runde} von {inner.runden}</span>
+      <div className="question" style={{ fontSize: '1.45em', color: 'var(--red-dark)' }}>{inner.kategorie}</div>
+    </div>
+  );
+  if (inner.stage === 'schreiben') {
+    return (
+      <div className="stack">
+        {kopf}
+        {inner.ichFertig ? (
+          <div className="card center stack" style={{ gap: 6 }}>
+            <b>✔ Abgegeben</b>
+            <span>{(inner.meineBegriffe as string[]).filter((x) => x.trim()).join(' · ') || '–'}</span>
+            <span className="small muted">Warte auf die anderen ({inner.abgegeben.length}/{v.players.length})</span>
+          </div>
+        ) : (
+          <form className="stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); clearTimeout(timer.current); act(send, { k: 'gleichBegriffe', begriffe, fertig: true }); }}>
+            <p className="small center" style={{ margin: 0 }}>Schreib 3 Begriffe – die, an die wohl auch die anderen denken.</p>
+            {begriffe.map((b, i) => (
+              <input key={i} className="input" value={b} maxLength={30} placeholder={`Begriff ${i + 1}`} autoComplete="off" autoCapitalize="sentences" onChange={(e) => { const n = [...begriffe]; n[i] = e.target.value; setBegriffe(n); push(n); }} />
+            ))}
+            <button className="btn green big" type="submit" disabled={!begriffe.some((b) => b.trim())}>✔ Fertig</button>
+          </form>
+        )}
+        <Timer v={v} until={inner.until} total={v.settings.timer.gleich} />
+      </div>
+    );
+  }
+  const meine = new Set(inner.meineGruppen as string[]);
+  const ich = (inner.tabelle as any[]).find((r) => r.id === inner.ich);
+  return (
+    <div className="stack">
+      {kopf}
+      <div className="card center"><b>{ich?.runde ? `+${ich.runde} Punkte` : 'Diesmal keine Treffer'}</b> <span className="small muted">· gesamt {inner.meinePunkte}</span></div>
+      <div className="gl-gruppen klein">
+        {(inner.gruppen ?? []).map((g: any, i: number) => (
+          <div key={i} className={`gl-gruppe ${g.anzahl > 1 ? 'treffer' : ''} ${meine.has(g.text) ? 'meins' : ''}`}>
+            <span className="gl-text">{g.text}</span>
+            <span className="gl-anzahl">×{g.anzahl}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
