@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   cryptoRng, mathRound, MathTask, drawSchaetzfragen, drawWissen, drawKategorien, drawGegenstaende, drawBegriffe, SLF_BUCHSTABEN,
   pick, shuffle, randInt, G7State, g7Advance, Gegenstand, Schaetzfrage, WissenFrage, formatNumber, zahlenBonus, BEGRIFFE_DURCHGAENGE,
+  drawGleich, GLEICH_RUNDEN, GLEICH_BEGRIFFE,
 } from '@kronen/shared';
 import { useM1, M1State, nameOf } from '../store';
 import { finishGame, TeamCards } from '../Mode1App';
@@ -34,6 +35,7 @@ export function GameScreen() {
     case 'zahlen': return <Zahlen />;
     case 'wissen': return <Wissen />;
     case 'begriffe': return <Begriffe />;
+    case 'gleich': return <Gleich />;
     default: return null;
   }
 }
@@ -313,6 +315,53 @@ function Slf() {
           <h3>Vergleicht eure Antworten (Buchstabe {d.letter}). Jede gültige Antwort 1 Punkt, doppelte Antworten 0.</h3>
           <ScoreInputs entries={s.players.map((p) => ({ key: p.id, label: p.name }))} values={d.scores} max={5} onChange={(k, v) => set((g) => void (g.scores[k] = v))} />
           <button className="btn gold big" onClick={() => finishGame(update, { kind: 'einzel', scores: d.scores })}>Ergebnis übernehmen</button>
+        </div>
+      )}
+    </GameShell>
+  );
+}
+
+/* ------------------------------ Gleichgedacht ----------------------- */
+
+interface GleichData { kategorien: string[]; runde: number; stage: 'schreiben' | 'vergleichen' | 'punkte'; scores: Record<string, number> }
+function Gleich() {
+  const { s, update } = useM1();
+  const [d, set] = useData<GleichData>((st) => ({ kategorien: drawGleich(st.pools, cryptoRng, GLEICH_RUNDEN).map((k) => k.kategorie), runde: 0, stage: 'schreiben', scores: {} }));
+  if (!d) return null;
+  const letzte = d.runde + 1 >= d.kategorien.length;
+  return (
+    <GameShell>
+      {d.stage !== 'punkte' && (
+        <div className="grid2" style={{ alignItems: 'center' }}>
+          <div className="card stack center" style={{ alignItems: 'center' }}>
+            <span className="badge">Runde {d.runde + 1} von {d.kategorien.length}</span>
+            <div className="question" style={{ color: 'var(--red-dark)' }}>{d.kategorien[d.runde]}</div>
+            <p className="small muted" style={{ margin: 0 }}>Jeder schreibt {GLEICH_BEGRIFFE} Begriffe auf – die, an die wohl auch die anderen denken.</p>
+          </div>
+          <div className="panel stack" style={{ alignItems: 'center' }}>
+            {d.stage === 'schreiben' ? (
+              <>
+                <RoundTimer key={d.runde} seconds={40} onFinish={() => set((g) => void (g.stage = 'vergleichen'))} />
+                <button className="btn gold big" onClick={() => set((g) => void (g.stage = 'vergleichen'))}>Alle fertig – vergleichen</button>
+              </>
+            ) : (
+              <>
+                <h3 className="center">Lest reihum eure Begriffe vor.</h3>
+                <p className="center" style={{ margin: 0 }}>Für jeden Mitspieler, der <b>denselben Begriff</b> hat, gibt es <b>1 Punkt</b>. Jeder schreibt seine Punkte auf.</p>
+                <button className="btn red big" onClick={() => set((g) => { if (letzte) g.stage = 'punkte'; else { g.runde++; g.stage = 'schreiben'; } })}>
+                  {letzte ? 'Punkte eintragen' : 'Nächste Runde'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {d.stage === 'punkte' && (
+        <div className="panel stack">
+          <h3>Wie viele Punkte hat jeder aus allen {d.kategorien.length} Runden?</h3>
+          <p className="small muted" style={{ margin: 0 }}>Bonusfelder gibt es nach Platz: 1. Platz 5, 2. Platz 4, 3. Platz 3, 4. Platz 2, 5. Platz 1.</p>
+          <ScoreInputs entries={s.players.map((p) => ({ key: p.id, label: p.name }))} values={d.scores} max={60} onChange={(k, v) => set((g) => void (g.scores[k] = v))} />
+          <button className="btn gold big" onClick={() => finishGame(update, { kind: 'rang', scores: Object.fromEntries(s.players.map((p) => [p.id, d.scores[p.id] ?? 0])) })}>Ergebnis übernehmen</button>
         </div>
       )}
     </GameShell>

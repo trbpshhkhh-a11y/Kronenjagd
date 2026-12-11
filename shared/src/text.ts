@@ -35,3 +35,43 @@ export function fuzzyEquals(guess: string, target: string): boolean {
 export function formatNumber(n: number): string {
   return n.toLocaleString('de-DE', { maximumFractionDigits: 3 });
 }
+
+/**
+ * Schlüssel für „Gleichgedacht“: ohne Artikel, Groß-/Kleinschreibung und Sonderzeichen,
+ * Umlaute zählen wie der Grundvokal (Gans/Gänse, Apfel/Äpfel).
+ */
+export function gleichSchluessel(s: string): string {
+  const w = s.trim().toLowerCase().replace(/^(der|die|das|ein|eine|einen|einem|einer|den|dem)\s+/, '');
+  return normalize(w).replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+}
+
+const MEHRZAHL = ['e', 'n', 'en', 'er', 's', 'es', 'nen', 'r'];
+
+/** Gleicher Begriff? Gleich, nur Mehrzahl/Beugung (Kerze/Kerzen, Stern/Sterne) oder (bei längeren Wörtern) ein Tippfehler */
+export function gleicherBegriff(a: string, b: string): boolean {
+  const x = gleichSchluessel(a), y = gleichSchluessel(b);
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const [k, l] = x.length <= y.length ? [x, y] : [y, x];
+  if (k.length >= 3 && MEHRZAHL.some((e) => k + e === l)) return true;
+  return k.length >= 6 && levenshtein(x, y) <= 1;
+}
+
+/**
+ * Begriffe gruppieren (gleiche Begriffe landen in einer Gruppe).
+ * Rückgabe: Gruppen von Indizes in `begriffe`, leere Begriffe fehlen.
+ */
+export function gleicheGruppen(begriffe: string[]): number[][] {
+  const parent = begriffe.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < begriffe.length; i++)
+    for (let j = i + 1; j < begriffe.length; j++) if (gleicherBegriff(begriffe[i], begriffe[j])) parent[find(i)] = find(j);
+  const map = new Map<number, number[]>();
+  begriffe.forEach((b, i) => {
+    if (!gleichSchluessel(b)) return;
+    const r = find(i);
+    if (!map.has(r)) map.set(r, []);
+    map.get(r)!.push(i);
+  });
+  return [...map.values()];
+}

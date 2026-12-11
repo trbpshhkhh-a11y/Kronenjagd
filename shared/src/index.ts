@@ -22,6 +22,7 @@ export * from './mode2/huehner/game';
 export * from './mode2/huehner/huhn';
 export * from './mode2/gaense/welt';
 export * from './mode2/gaense/game';
+export * from './mode2/gleich';
 export * from './mode2/flitzer/track';
 export * from './mode2/flitzer/game';
 export * from './avatar';

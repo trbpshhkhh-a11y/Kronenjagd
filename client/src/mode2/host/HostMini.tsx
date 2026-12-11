@@ -194,6 +194,8 @@ function GameView({ v, inner }: { v: HostView; inner: any }) {
           )}
         </div>
       );
+    case 'gleich':
+      return <GleichHost v={v} inner={inner} portrait={P} />;
     case 'slf':
       return inner.stage !== 'pruefung' ? (
         <div style={{ display: 'grid', gridTemplateColumns: P ? '1fr' : '520px 1fr 260px', gap: 40, alignItems: 'center' }}>
@@ -301,6 +303,53 @@ function GameView({ v, inner }: { v: HostView; inner: any }) {
 }
 
 /** Montagsmaler: Zeichnung live auf dem Hauptscreen */
+/** Gleichgedacht: Kategorie groß, danach die gleichen Begriffe gruppiert */
+function GleichHost({ v, inner, portrait }: { v: HostView; inner: any; portrait: boolean }) {
+  const tabelle = (
+    <div className="panel stack" style={{ gap: 8, fontSize: 28, minWidth: 320 }}>
+      <h3 style={{ fontSize: 32 }}>Punkte</h3>
+      {inner.tabelle.map((r: any, i: number) => (
+        <div key={r.id} className="list-item" style={{ padding: '6px 12px' }}>
+          <b style={{ width: 36 }}>{i + 1}.</b>
+          <span className="grow" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</span>
+          {r.runde !== null && r.runde > 0 && <span className="badge green">+{r.runde}</span>}
+          <span className="head gold">{r.punkte}</span>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: portrait ? '1fr' : '1fr 400px', gap: 32, alignItems: 'start' }}>
+      <div className="stack" style={{ gap: 24 }}>
+        <div className="card center stack" style={{ alignItems: 'center', gap: 10 }}>
+          <span className="badge" style={{ fontSize: 24 }}>Runde {inner.runde} von {inner.runden}</span>
+          <div className="question" style={{ fontSize: 64, color: 'var(--red-dark)' }}>{inner.kategorie}</div>
+        </div>
+        {inner.stage === 'schreiben' ? (
+          <div className="row center" style={{ gap: 40, alignItems: 'center' }}>
+            <BigTimer v={v} until={inner.until} total={v.settings.timer.gleich} />
+            <div className="stack" style={{ fontSize: 34 }}>
+              <span>Jeder schreibt <b>3 Begriffe</b> – die, an die auch die anderen denken!</span>
+              <span className="small">Abgegeben: {inner.abgegeben.join(', ') || '–'}</span>
+            </div>
+          </div>
+        ) : (
+          <div className="gl-gruppen">
+            {(inner.gruppen ?? []).map((g: any, i: number) => (
+              <div key={i} className={`gl-gruppe ${g.anzahl > 1 ? 'treffer' : ''}`} style={{ animationDelay: `${Math.min(i, 20) * 60}ms` }}>
+                <span className="gl-text">{g.text}</span>
+                <span className="gl-anzahl">×{g.anzahl}</span>
+                <span className="gl-namen">{g.namen.join(', ')}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {tabelle}
+    </div>
+  );
+}
+
 function MalHost({ v, inner }: { v: HostView; inner: any }) {
   const P = usePortrait();
   return (
