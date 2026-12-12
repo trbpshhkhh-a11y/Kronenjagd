@@ -152,7 +152,7 @@ function GameView({ v, inner }: { v: HostView; inner: any }) {
     case 'stirnraten':
     case 'begriffe': {
       const total = inner.game === 'stirnraten' ? t.stirnraten : t.begriffe;
-      const who = inner.game === 'stirnraten' ? `Rater: ${inner.rater}` : `Erklärer: ${inner.erklaerer}`;
+      const who = `Erklärer: ${inner.erklaerer}`;
       return (
         <div className="stack" style={{ alignItems: 'center', gap: 30 }}>
           {inner.game === 'begriffe' && <span className="head" style={{ fontSize: 30 }}>Durchgang {inner.durchgang} von {inner.durchgaenge}</span>}
@@ -202,10 +202,10 @@ function GameView({ v, inner }: { v: HostView; inner: any }) {
           <div className="card center"><div className="head" style={{ fontSize: 340, lineHeight: 1, color: 'var(--red-dark)' }}>{inner.letter}</div></div>
           <div className="stack" style={{ fontSize: 48 }}>
             {inner.cats.map((c: string, i: number) => <div key={i} className="list-item head">{i + 1}. {c}</div>)}
-            {inner.stopBy && <h2 className="gold" style={{ fontSize: 50 }}>✋ STOPP von {inner.stopBy}! Noch 10 Sekunden …</h2>}
+            {inner.stopBy && <h2 className="gold" style={{ fontSize: 50 }}>✋ STOPP von {inner.stopBy} – Schluss!</h2>}
           </div>
           <div className="stack" style={{ alignItems: 'center' }}>
-            <BigTimer v={v} until={inner.until} total={inner.stopBy ? 10 : t.slf} />
+            {!inner.stopBy && <BigTimer v={v} until={inner.until} total={t.slf} />}
             <p style={{ fontSize: 24 }} className="center">Schreiben: {inner.abgegeben.length}/{v.players.length}</p>
           </div>
         </div>

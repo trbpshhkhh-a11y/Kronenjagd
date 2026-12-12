@@ -248,15 +248,20 @@ function Inner({ v, send, inner }: { v: PlayerView; send: Send; inner: any }) {
     case 'stirnraten':
       return (
         <div className="stack">
-          <p className="center">Jetzt dran: <b>{inner.team}</b> · Rater: <b>{inner.rater}</b></p>
-          {inner.role === 'rater' && <div className="card center" style={{ minHeight: '40vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div className="mega" style={{ color: 'var(--red-dark)', textShadow: 'none' }}>Du rätst! 🤔</div></div>}
+          <p className="center">Jetzt dran: <b>{inner.team}</b> · Erklärer: <b>{inner.erklaerer}</b></p>
+          {inner.role === 'rater' && (
+            <div className="card center stack" style={{ minHeight: '40vh', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+              <div className="mega" style={{ color: 'var(--red-dark)', textShadow: 'none' }}>Du rätst! 🤔</div>
+              <p style={{ margin: 0 }}><b>{inner.erklaerer}</b> erklärt – ruf laut, was du denkst!</p>
+            </div>
+          )}
           {inner.role === 'erklaerer' && (
             inner.stage === 'laeuft' && inner.term ? (
               <>
-                <div className="card center"><p className="small">Erkläre deinem Rater:</p><div className="mega" style={{ color: 'var(--red-dark)', textShadow: 'none', fontSize: 'clamp(2rem,11vw,4.5rem)' }}>{inner.term}</div></div>
+                <div className="card center"><p className="small">Erkläre deinem Team – ohne das Wort zu sagen:</p><div className="mega" style={{ color: 'var(--red-dark)', textShadow: 'none', fontSize: 'clamp(2rem,11vw,4.5rem)' }}>{inner.term}</div></div>
                 <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                  <button className="btn green huge" onClick={() => act(send, { k: 'richtig' })}>✔ Richtig</button>
-                  <button className="btn big" onClick={() => act(send, { k: 'weiter' })}>⏭ Überspringen</button>
+                  <button className="btn green huge" style={{ minWidth: 0 }} onClick={() => act(send, { k: 'richtig' })}>✔ Erraten</button>
+                  <button className="btn big" style={{ minWidth: 0, whiteSpace: 'normal', lineHeight: 1.1 }} onClick={() => act(send, { k: 'weiter' })}>⏭ Über&shy;springen</button>
                 </div>
               </>
             ) : <p className="center">Gleich geht’s los – du erklärst!</p>
@@ -424,21 +429,29 @@ function SlfPlayer({ v, send, inner }: { v: PlayerView; send: Send; inner: any }
     timer.current = setTimeout(() => act(send, { k: 'slfAntworten', answers: a }), 300);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  // „Stopp“: sofort Schluss – Eingabe sperren und das bereits Getippte gleich abschicken
+  const gestoppt = !!inner.stopBy;
+  useEffect(() => {
+    if (!gestoppt || inner.stage === 'pruefung') return;
+    clearTimeout(timer.current);
+    act(send, { k: 'slfAntworten', answers });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gestoppt]);
   if (inner.stage !== 'pruefung') {
     return (
       <div className="stack">
         <div className="row center"><span className="field lg">{inner.letter}</span></div>
-        {inner.stopBy && <p className="center badge red" style={{ fontSize: '1.1em' }}>✋ Stopp von {inner.stopBy}! Noch 10 Sekunden!</p>}
+        {inner.stopBy && <p className="center badge red" style={{ fontSize: '1.1em' }}>✋ Stopp von {inner.stopBy} – Schluss!</p>}
         {inner.cats.map((c: string, i: number) => (
           <label key={i} className="stack" style={{ gap: 4 }}>
             <b>{c}</b>
-            <input className="input" value={answers[i]} maxLength={40} placeholder={`${inner.letter} …`} onChange={(e) => { const a = [...answers]; a[i] = e.target.value; setAnswers(a); push(a); }} />
+            <input className="input" value={answers[i]} maxLength={40} placeholder={`${inner.letter} …`} disabled={gestoppt} onChange={(e) => { const a = [...answers]; a[i] = e.target.value; setAnswers(a); push(a); }} />
           </label>
         ))}
         <div className="row center">
           <button className="buzzer" disabled={!!inner.stopBy} onClick={() => { act(send, { k: 'slfAntworten', answers }); act(send, { k: 'buzz' }); }}>STOPP!</button>
         </div>
-        <Timer v={v} until={inner.until} total={inner.stopBy ? 10 : v.settings.timer.slf} />
+        {!gestoppt && <Timer v={v} until={inner.until} total={v.settings.timer.slf} />}
       </div>
     );
   }

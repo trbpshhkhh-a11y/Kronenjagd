@@ -355,11 +355,11 @@ function miniPlan(v: PlayerView, level: BotLevel, opts: BotOptions): BotPlan | n
         return { sig: 'slf-fertig', delay: [1500, 4000], act: () => mini({ k: 'fertig' }) };
       }
       const empty = (inner.meineAntworten as string[]).every((a) => !a.trim());
-      if (!empty) return null;
-      const late = inner.stage === 'nachspiel';
+      // nach „Stopp“ ist Schluss – auch für Bots
+      if (!empty || inner.stage === 'nachspiel') return null;
       return {
-        sig: late ? 'slf-spaet' : 'slf-schreiben',
-        delay: late ? [800, 3000] : before([15000, 40000], inner.until, now, 5000),
+        sig: 'slf-schreiben',
+        delay: before([15000, 40000], inner.until, now, 5000),
         act: (rng) => {
           const answers = (inner.cats as string[]).map((cat) => {
             if (rng() >= Math.min(0.95, BOT_ERFOLG[level] + 0.25)) return '';

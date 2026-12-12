@@ -81,7 +81,7 @@ export const GAMES: GameDef[] = [
       ],
       gewinn: 'Die Mitspieler dürfen die Anzahl der richtigen Antworten ihres Teams direkt nach dem Spiel vorgehen (Bonusrunde).',
     },
-    app: ['Der Rater sieht nur „Du rätst“. Seine Teampartner sehen den Begriff auf ihren Handys, erklären ihn und tippen „Richtig“ oder „Überspringen“. 60 Sekunden je Team.'],
+    app: ['Einer im Team sieht den Begriff auf seinem Handy und erklärt ihn, ohne das Wort zu sagen. Alle anderen im Team raten laut. Der Erklärer tippt „Erraten“ oder „Überspringen“. 60 Sekunden je Team.'],
   },
   {
     id: 'gegenstaende', nr: 4, name: 'Gegenstände merken', teamMode: 'einzel', minPlayers: 2,
@@ -111,7 +111,7 @@ export const GAMES: GameDef[] = [
       ],
       gewinn: 'Jeder Mitspieler darf die Anzahl seiner Punkte direkt nach dem Spiel vorgehen (Bonusrunde).',
     },
-    app: ['Antworten werden ins Handy getippt. Wer fertig ist, drückt den Buzzer „Stopp“, danach haben alle noch 10 Sekunden. Danach könnt ihr Antworten anderer als ungültig markieren – bei Mehrheit zählt sie nicht.'],
+    app: ['Antworten werden ins Handy getippt. Wer fertig ist, drückt den Buzzer „Stopp“ – dann ist für alle sofort Schluss. Danach könnt ihr Antworten anderer als ungültig markieren – bei Mehrheit zählt sie nicht.'],
   },
   {
     id: 'schaetzen', nr: 6, name: 'Schätzmeister', teamMode: 'einzel', minPlayers: 2,

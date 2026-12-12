@@ -119,8 +119,7 @@ describe('Bots im Spiel', () => {
         if (game === 'montagsmaler') expect(isHuman(inner.drawer)).toBe(true);
         if (game === 'begriffe') inner.seq.forEach((x: any) => expect(isHuman(x.explainer)).toBe(true));
         if (game === 'stirnraten') {
-          const team = s.mini!.teams[0].members;
-          expect(team.filter((m) => m !== inner.rater).some(isHuman)).toBe(true);
+          expect(isHuman(inner.erklaerer)).toBe(true);
         }
         s.mini!.teams.forEach((tm) => expect(tm.members.some(isHuman)).toBe(true));
       }

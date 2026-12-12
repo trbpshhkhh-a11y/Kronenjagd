@@ -88,7 +88,8 @@ export interface StirnState {
   round: number;
   stage: 'start' | 'laeuft' | 'pause';
   until: number;
-  rater: string;
+  /** sieht den Begriff und erklärt ihn – alle anderen im Team raten */
+  erklaerer: string;
   term: string;
   correct: number[];
   botInfo: BotInfo | null;
@@ -375,24 +376,23 @@ const kopf: Impl<KopfState> = {
 function stirnStartRound(st: StirnState, c: MCtx) {
   st.stage = 'start';
   st.until = c.now + 5000;
-  // Bots können nicht erklären: Es muss mindestens ein Mensch als Erklärer übrig bleiben.
+  // Einer im Team sieht den Begriff und erklärt, alle anderen raten. Bots können nicht erklären.
   const members = c.teams[st.round].members;
   const humans = humansIn(c, members);
-  const candidates = members.filter((m) => humans.filter((h) => h !== m).length >= 1);
-  st.rater = pick(c.rng, candidates.length ? candidates : members);
+  st.erklaerer = pick(c.rng, humans.length ? humans : members);
   st.term = drawBegriff(c.s.pools, c.rng);
   st.botInfo = null;
 }
 const stirn: Impl<StirnState> = {
   init(c) {
-    const st: StirnState = { game: 'stirnraten', round: 0, stage: 'start', until: 0, rater: '', term: '', correct: c.teams.map(() => 0), botInfo: null };
+    const st: StirnState = { game: 'stirnraten', round: 0, stage: 'start', until: 0, erklaerer: '', term: '', correct: c.teams.map(() => 0), botInfo: null };
     stirnStartRound(st, c);
     return st;
   },
   action(st, pid, a, c) {
     if (st.stage !== 'laeuft') return;
     const t = teamOf(c, pid);
-    if (t !== st.round || pid === st.rater) throw new GameError('Nur die Teampartner des Raters können das.');
+    if (t !== st.round || pid !== st.erklaerer) throw new GameError('Nur der Erklärer kann das.');
     if (a.k === 'richtig') st.correct[st.round]++;
     else if (a.k !== 'weiter') throw new GameError('Ungültige Aktion');
     st.term = drawBegriff(c.s.pools, c.rng);
@@ -419,12 +419,13 @@ const stirn: Impl<StirnState> = {
     until: st.until,
     team: teamLabel(c, Math.min(st.round, c.teams.length - 1)),
     teamIdx: st.round,
-    rater: nameOf(c, st.rater),
+    erklaerer: nameOf(c, st.erklaerer),
     correct: st.correct.map((n, i) => ({ label: teamLabel(c, i), n })),
     botInfo: st.botInfo,
   }),
   skill(st, pid, success, c) {
-    if (st.stage !== 'laeuft' || pid !== st.rater) return;
+    // Bots raten mit (sie sind nie Erklärer)
+    if (st.stage !== 'laeuft' || pid === st.erklaerer || teamOf(c, pid) !== st.round) return;
     if (success) {
       setBotInfo(st, nameOf(c, pid), `hat „${st.term}“ erraten!`, true);
       st.correct[st.round]++;
@@ -433,7 +434,7 @@ const stirn: Impl<StirnState> = {
   },
   player(st, pid, c) {
     const base = stirn.host(st, c) as object;
-    const role = pid === st.rater ? 'rater' : teamOf(c, pid) === st.round ? 'erklaerer' : 'zuschauer';
+    const role = pid === st.erklaerer ? 'erklaerer' : teamOf(c, pid) === st.round ? 'rater' : 'zuschauer';
     return { ...base, role, term: role === 'erklaerer' && st.stage === 'laeuft' ? st.term : null };
   },
 };
@@ -530,6 +531,8 @@ const gegen: Impl<GegenState> = {
 /* 5. Stadt Land Fluss                                                 */
 /* ------------------------------------------------------------------ */
 type SlfStatus = 'ok' | 'leer' | 'buchstabe' | 'doppelt' | 'abgelehnt';
+/** Nach „Stopp“: so lange werden nur noch bereits getippte Antworten angenommen (Übertragung) */
+export const SLF_STOPP_PUFFER_MS = 1500;
 export function slfEvaluate(st: SlfState, players: string[]): Record<string, SlfStatus[]> {
   const out: Record<string, SlfStatus[]> = {};
   for (const id of players) {
@@ -569,8 +572,10 @@ const slf: Impl<SlfState> = {
       // Buzzer "Stopp": der erste beim Server gewinnt, danach gesperrt
       if (st.stage !== 'schreiben' || st.stopBy) return;
       st.stopBy = pid;
+      // Stopp = sofort Schluss für alle. Die Handys sperren die Eingabe und schicken nur noch ab,
+      // was schon getippt war (kurzer Puffer für die Übertragung).
       st.stage = 'nachspiel';
-      st.until = c.now + 10000;
+      st.until = c.now + SLF_STOPP_PUFFER_MS;
     } else if (a.k === 'flag') {
       if (st.stage !== 'pruefung') return;
       if (a.owner === pid) throw new GameError('Eigene Antworten kannst du nicht markieren.');
