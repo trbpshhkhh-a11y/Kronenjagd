@@ -145,7 +145,7 @@ function Game({ v, send, onExit }: { v: HostView; send: Send; onExit: () => void
       {ph.k === 'intro' && <Intro v={v} send={send} />}
       {ph.k === 'gewuerfelt' && <DiceOverlay v={v} />}
       {ph.k === 'bonusStart' && <Overlay dim={0.3}><BonusAnsage v={v} big /></Overlay>}
-      {(ph.k === 'karteZiehen' || ph.k === 'karteGezogen' || (ph.k === 'karte' && !(ph.stage !== 'zeigen' && (ph.card === 'barrikade' || ph.card === 'tausch' || ph.card === 'aussetzen')))) && <CardOverlay v={v} />}
+      {(ph.k === 'karteZiehen' || ph.k === 'karteGezogen' || (ph.k === 'karte' && !(ph.stage !== 'zeigen' && (ph.card === 'barrikade' || ph.card === 'tausch' || ph.card === 'aussetzen' || ph.card === 'klau')))) && <CardOverlay v={v} />}
       {showMini && <HostMini v={v} send={send} />}
       {ph.k === 'sieg' && <Victory v={v} send={send} onExit={onExit} />}
     </>

@@ -319,6 +319,8 @@ export function statusText(v: BaseView): string {
       if (ph.card === 'tausch' && ph.stage === 'wahl') return `${cur} wählt, mit wem getauscht wird …`;
       if (ph.card === 'tausch' && ph.stage === 'fertig') return ph.verzichtet ? `${cur} tauscht nicht` : `${cur} tauscht mit ${ph.info ?? '…'}`;
       if (ph.card === 'aussetzen' && ph.stage === 'wahl') return `${cur} wählt, wer aussetzen muss …`;
+      if (ph.card === 'klau' && ph.stage === 'wahl') return `${cur} wählt, wem eine Krone geklaut wird …`;
+      if (ph.card === 'klau' && ph.stage === 'fertig') return ph.info ? `${cur} klaut ${ph.info} eine Krone!` : 'Keine Krone geklaut';
       if (ph.card === 'aussetzen' && ph.stage === 'fertig') return ph.info ? `${ph.info} muss beim nächsten Mal aussetzen` : 'Niemand muss aussetzen';
       if (ph.card === 'barrikade' && ph.stage === 'wahl') return `${cur} baut eine Barrikade …`;
       if (ph.card === 'barrikade' && ph.stage === 'fertig') return ph.kante ? `Barrikade zwischen Feld ${ph.kante[0]} und ${ph.kante[1]}` : `${cur} baut keine Barrikade`;

@@ -298,13 +298,20 @@ function handle(c: Conn, msg: ClientMessage) {
     case 'debugPhase' as string: {
       if (process.env.KJ_DEBUG !== '1') throw new GameError('Unbekannte Nachricht');
       const lobby = requireLeader(c);
-      const d = msg as unknown as { card?: number; winner?: boolean; pos?: number; barrikade?: [number, number] | null; hand?: string[] };
+      const d = msg as unknown as { card?: number; winner?: boolean; pos?: number; barrikade?: [number, number] | null; hand?: string[]; kronen?: number[] };
       if (d.barrikade !== undefined) lobby.state.barrikade = d.barrikade;
+      // Kronenstand je Spieler (in Zugreihenfolge)
+      if (d.kronen) lobby.state.order.forEach((id, i) => {
+        const p = lobby.state.players.find((x) => x.id === id);
+        if (p && d.kronen![i] !== undefined) p.kronen = d.kronen![i];
+      });
       if (d.hand) {
         // aktuellem Spieler Karten auf die Hand geben und ihn würfeln lassen
         const cur = lobby.state.players.find((p) => p.id === lobby.state.order[lobby.state.turn]);
         if (cur) cur.hand = d.hand.map((card, i) => ({ id: `dbg${Date.now()}-${i}`, card: card as never, ...(card === 'sprung' ? { ziel: 33 } : {}) }));
         lobby.state.phase = { k: 'wuerfeln' };
+        lobby.state.ausgespieltIm = null;
+        lobby.state.kartenZug = false;
         lobby.state.version++;
         return broadcast(lobby);
       }

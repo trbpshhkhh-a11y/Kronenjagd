@@ -80,6 +80,7 @@ export function botPlan(v: PlayerView, level: BotLevel, opts: BotOptions = {}): 
       if (ph.card === 'spielWahl') return { sig: `spiel-${t}`, delay: [1500, 3200], act: (rng) => ({ t: 'spielWahl', game: chooseGame(v, rng) }) };
       if (ph.card === 'barrikade') return { sig: `barrikade-${t}`, delay: [2000, 4000], act: (rng) => ({ t: 'barrikade', kante: chooseBarrikade(v, level, rng) }) };
       if (ph.card === 'aussetzen') return { sig: `aussetzen-${t}`, delay: [1500, 3200], act: (rng) => ({ t: 'aussetzenWahl', target: chooseAussetzen(v, level, rng) }) };
+      if (ph.card === 'klau') return { sig: `klau-${t}`, delay: [1500, 3200], act: (rng) => { const z = chooseKlau(v, level, rng); return z ? { t: 'klauWahl', target: z } : null; } };
       return null;
     default:
       return null;
@@ -168,6 +169,14 @@ export function chooseAussetzen(v: PlayerView, level: BotLevel, rng: Rng): strin
   return (gefaehrlichster(v) ?? others[0]).id;
 }
 
+/** Karte „Kronenklau“: leicht irgendwer mit Krone, sonst wer die meisten Kronen hat */
+export function chooseKlau(v: PlayerView, level: BotLevel, rng: Rng): string | null {
+  const opfer = v.players.filter((p) => p.id !== v.me.id && p.kronen > 0);
+  if (!opfer.length) return null;
+  if (level === 'leicht') return pick(rng, opfer).id;
+  return [...opfer].sort((a, b) => b.kronen - a.kronen)[0].id;
+}
+
 /** Einfache Pseudo-Zufallszahl 0..1 aus Text (damit die Entscheidung pro Situation gleich bleibt) */
 function hash01(text: string): number {
   let h = 2166136261;
@@ -187,10 +196,14 @@ export function chooseKarte(v: PlayerView, level: BotLevel): string | null {
   const others = v.players.filter((p) => p.id !== v.me.id);
   const naechsterAndere = Math.min(Infinity, ...others.map((p) => distanceToNearest(p.pos, felder, brett)));
   const zufall = hash01(`${v.me.id}-${v.turnNo}`);
-  if (level === 'leicht') return zufall < 0.45 ? v.hand[Math.floor(zufall * 100) % v.hand.length].id : null;
+  // „Kronenklau“ geht nur, wenn jemand anderes eine Krone hat
+  const spielbar = v.hand.filter((k) => k.card !== 'klau' || others.some((p) => p.kronen > 0));
+  if (!spielbar.length) return null;
+  if (level === 'leicht') return zufall < 0.45 ? spielbar[Math.floor(zufall * 100) % spielbar.length].id : null;
   const lohnt = (k: (typeof v.hand)[number]): number => {
     switch (k.card) {
       case 'krone': return 10;
+      case 'klau': return 9;
       case 'sprung': return k.ziel && distanceToNearest(k.ziel, felder, brett) + 1 < meinAbstand ? 6 : 0;
       case 'zweiVor': return meinAbstand <= 2 ? 7 : 0;
       case 'tausch': return others.some((p) => distanceToNearest(p.pos, felder, brett) + 2 < meinAbstand) ? 5 : 0;
@@ -200,7 +213,7 @@ export function chooseKarte(v: PlayerView, level: BotLevel): string | null {
       case 'spielWahl': return zufall < 0.3 ? 2 : 0;
     }
   };
-  const bewertet = v.hand.map((k) => ({ k, w: lohnt(k) })).sort((a, b) => b.w - a.w);
+  const bewertet = spielbar.map((k) => ({ k, w: lohnt(k) })).sort((a, b) => b.w - a.w);
   if (bewertet[0].w > 0) return bewertet[0].k.id;
   return v.hand.length >= 3 ? bewertet[0].k.id : null;
 }

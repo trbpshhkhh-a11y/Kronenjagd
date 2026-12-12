@@ -925,7 +925,7 @@ button.choice-row:disabled { opacity: 0.5; cursor: not-allowed; }
 .side-face { position: relative; width: 2.3em; height: 2.3em; flex-shrink: 0; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%; }
 /* Modus 1: Knöpfe für Ereigniskarten (Krone neu auslosen, Spiel aussuchen) */
 .m1-extra { gap: 8px; flex-wrap: wrap; width: 100%; }
-.m1-extra .btn { flex: 1 1 0; min-width: 0; white-space: nowrap; }
+.m1-extra .btn { flex: 1 1 auto; white-space: nowrap; }
 /* Barrikade auf dem Brett (quer zur Strecke zwischen zwei Feldern) */
 .barrikade { position: absolute; width: 6.4%; aspect-ratio: 100 / 44; transform: translate(-50%, -50%) rotate(var(--r, 0deg)); z-index: 5; pointer-events: none; filter: drop-shadow(0 0 2px #ff4a3a) drop-shadow(0 0 5px rgba(255, 70, 50, 0.8)) drop-shadow(0 3px 3px rgba(0, 0, 0, 0.6)); animation: barrikadeAuf 0.45s cubic-bezier(.3, 1.6, .5, 1); }
 .barrikade svg { width: 100%; height: 100%; display: block; }
@@ -954,6 +954,7 @@ button.choice-row:disabled { opacity: 0.5; cursor: not-allowed; }
 .hk-icon .field { transform: scale(0.55); }
 .ev-gross { --h: calc(var(--w) * 1.4); position: relative; width: var(--w); height: var(--h); font-size: calc(var(--w) / 14); }
 .ev-aussetzen { width: 62%; }
+.ev-klau { width: 80%; }
 .ct-karten { background: #1e5bb8; color: #fff; }
 /* Mitspieler wählen: Figuren antippen */
 .token.waehlbar::before { content: ''; position: absolute; left: -22%; right: -22%; bottom: -6%; height: 22%; border-radius: 50%; border: 3px dashed #8bf08f; animation: markPulse 1.2s ease-in-out infinite; }

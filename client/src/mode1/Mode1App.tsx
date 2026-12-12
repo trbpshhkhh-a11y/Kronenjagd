@@ -232,6 +232,24 @@ function Overview() {
   const [settings, setSettings] = useState(false);
   const [askNeu, setAskNeu] = useState(false);
   const [wahl, setWahl] = useState(false);
+  /** Ereigniskarte „Kronenklau“: erst wer klaut, dann wem */
+  const [klau, setKlau] = useState<{ dieb: string | null } | null>(null);
+  const klauen = (dieb: string, opfer: string) => {
+    const p = s.players.find((x) => x.id === dieb)!;
+    const willWin = s.kronenZiel !== null && p.kronen + 1 >= s.kronenZiel;
+    update((d) => {
+      const dp = d.players.find((x) => x.id === dieb)!;
+      const op = d.players.find((x) => x.id === opfer)!;
+      if (op.kronen <= 0) return;
+      op.kronen--;
+      dp.kronen++;
+      if (willWin) {
+        d.winner = dp.id;
+        d.phase = 'winner';
+      }
+    });
+    setKlau(null);
+  };
   const sorted = [...s.players].sort((a, b) => b.kronen - a.kronen);
   /** neueKrone = false: Ereigniskarte „1x Krone“ – der Kronenpunkt zählt, die Krone auf dem Brett bleibt liegen */
   const giveCrown = (pid: string, neueKrone = true) => {
@@ -310,6 +328,7 @@ function Overview() {
           <div className="row center m1-extra">
             <button className="btn sm" onClick={() => setAskNeu(true)}>🔄 Krone neu auslosen</button>
             <button className="btn sm" onClick={() => setWahl(true)}>🎯 Spiel aussuchen</button>
+            <button className="btn sm" onClick={() => setKlau({ dieb: null })} disabled={!s.players.some((p) => p.kronen > 0)} title={s.players.some((p) => p.kronen > 0) ? 'Ereigniskarte Kronenklau' : 'Noch hat niemand eine Krone'}>🦝 Kronenklau</button>
           </div>
         </div>
       </div>
@@ -355,6 +374,33 @@ function Overview() {
               ))}
             </div>
             <button className="btn" onClick={() => setWahl(false)}>Abbrechen</button>
+          </div>
+        </Modal>
+      )}
+      {klau && (
+        <Modal onClose={() => setKlau(null)}>
+          <div className="card stack">
+            <h2>Kronenklau</h2>
+            {klau.dieb === null ? (
+              <>
+                <p style={{ margin: 0 }}>Wer hat die Karte ausgespielt?</p>
+                <div className="grid2">
+                  {s.players.map((p) => (
+                    <button key={p.id} className="btn" disabled={!s.players.some((o) => o.id !== p.id && o.kronen > 0)} onClick={() => setKlau({ dieb: p.id })}>{p.name}</button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <p style={{ margin: 0 }}><b>{nameOf(s, klau.dieb)}</b> klaut eine Krone von …</p>
+                <div className="grid2">
+                  {s.players.filter((p) => p.id !== klau.dieb && p.kronen > 0).map((p) => (
+                    <button key={p.id} className="btn gold" onClick={() => klauen(klau.dieb!, p.id)}>{p.name} <span className="small">(👑 {p.kronen})</span></button>
+                  ))}
+                </div>
+              </>
+            )}
+            <button className="btn" onClick={() => setKlau(null)}>Abbrechen</button>
           </div>
         </Modal>
       )}
