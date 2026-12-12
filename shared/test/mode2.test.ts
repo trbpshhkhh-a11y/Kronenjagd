@@ -768,7 +768,8 @@ describe('Minispiele & Ansichten', () => {
       const allowed = new Set<string>();
       if (game === 'montagsmaler') allowed.add(inner.drawer);
       if (game === 'begriffe') allowed.add(inner.seq[inner.idx].explainer);
-      if (game === 'stirnraten') s.mini!.teams[inner.round].members.filter((m: string) => m !== inner.rater).forEach((m: string) => allowed.add(m));
+      // Stirnraten: nur der eine Erklärer sieht den Begriff, sein Team rät
+      if (game === 'stirnraten') allowed.add(inner.erklaerer);
       for (const p of s.players) {
         const v = json(viewForPlayer(s, p.id, t.now));
         if (allowed.has(p.id)) expect(v).toContain(`"${term}"`);
@@ -779,6 +780,21 @@ describe('Minispiele & Ansichten', () => {
         for (const tm of inner.terms) expect(hostJson).not.toContain(`"${tm}"`);
       }
     }
+  });
+
+  it('Stirnraten: einer pro Team erklärt (nur er tippt „Erraten“), alle anderen im Team raten', () => {
+    const { s, t, rng } = startMini('stirnraten', 8, 3);
+    advance(s, rng, t, 5500);
+    const inner = s.mini!.inner as any;
+    const team = s.mini!.teams[inner.round].members;
+    expect(team).toHaveLength(4);
+    const rollen = team.map((id: string) => viewForPlayer(s, id, t.now)!.mini!.inner.role);
+    expect(rollen.filter((r: string) => r === 'erklaerer')).toHaveLength(1);
+    expect(rollen.filter((r: string) => r === 'rater')).toHaveLength(3);
+    const rater = team.find((id: string) => id !== inner.erklaerer)!;
+    expect(() => playerAction(s, rater, { t: 'mini', a: { k: 'richtig' } }, { rng, now: t.now })).toThrow(/Erklärer/);
+    playerAction(s, inner.erklaerer, { t: 'mini', a: { k: 'richtig' } }, { rng, now: t.now });
+    expect(inner.correct[inner.round]).toBe(1);
   });
 
   it('Lösungen vor dem Aufdecken nicht sichtbar (Kopfrechnen, Schätzmeister, Wissen, Gegenstände)', () => {
@@ -834,6 +850,20 @@ describe('Minispiele & Ansichten', () => {
     // alle sehen denselben Buzzer-Zustand
     for (const p of s.players) expect(viewForPlayer(s, p.id, t.now)!.mini!.inner.stopBy).toBe(b.name);
     expect(viewForHost(s, t.now).mini!.inner.stopBy).toBe(b.name);
+  });
+  it('Stadt Land Fluss: nach „Stopp“ ist sofort Schluss (nur noch kurzer Übertragungspuffer)', () => {
+    const { s, t, rng } = startMini('slf', 3);
+    const inner = s.mini!.inner as any;
+    const [a, b] = s.players;
+    const antw = (pid: string, x: string) => playerAction(s, pid, { t: 'mini', a: { k: 'slfAntworten', answers: [x, '', '', '', ''] } }, { rng, now: t.now });
+    playerAction(s, a.id, { t: 'mini', a: { k: 'buzz' } }, { rng, now: t.now });
+    expect(inner.until - t.now).toBeLessThanOrEqual(1500);
+    // was schon getippt war, kommt im Puffer noch an
+    antw(b.id, 'Berlin');
+    advance(s, rng, t, 1600);
+    expect(inner.stage).toBe('pruefung');
+    antw(b.id, 'Bremen');
+    expect(inner.answers[b.id][0]).toBe('Berlin');
   });
 
   it('Stadt Land Fluss: falscher Buchstabe, doppelte Antworten und Mehrheits-Ablehnung zählen nicht', () => {
