@@ -29,6 +29,24 @@ export function AussetzenIcon({ className, style }: { className?: string; style?
   );
 }
 
+/** Symbol „Kronenklau“: Krone wandert in einen Beutel */
+export function KlauIcon({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return (
+    <svg viewBox="0 0 120 100" className={className} style={style} aria-hidden>
+      <g transform="translate(4 14) rotate(-14 30 30)">
+        <path d="M6 50 L3 14 L20 31 L33 6 L46 31 L63 14 L60 50 Z" fill="#f2b134" stroke="#7a4e08" strokeWidth="3.5" strokeLinejoin="round" />
+        <rect x="6" y="46" width="54" height="11" rx="3" fill="#e09a1f" stroke="#7a4e08" strokeWidth="3.5" />
+        <circle cx="33" cy="36" r="5" fill="#c62828" />
+      </g>
+      <path d="M58 24 Q86 4 98 40" fill="none" stroke="#2b1a10" strokeWidth="4" strokeDasharray="6 5" strokeLinecap="round" />
+      <path d="M90 36 L99 46 L104 32 Z" fill="#2b1a10" />
+      <path d="M80 60 Q78 50 92 49 Q106 50 104 60 L110 90 Q92 98 74 90 Z" fill="#8a5129" stroke="#3b2112" strokeWidth="3.5" strokeLinejoin="round" />
+      <path d="M82 58 Q92 64 102 58" fill="none" stroke="#3b2112" strokeWidth="3.5" strokeLinecap="round" />
+      <path d="M86 76 l6 -6 l6 6 l-6 6 z" fill="#ffd970" stroke="#7a4e08" strokeWidth="2" />
+    </svg>
+  );
+}
+
 /** Kleines Symbol einer Karte (für Hand und Karte) */
 export function KartenSymbol({ card, ziel }: { card: CardId; ziel?: number }) {
   switch (card) {
@@ -53,6 +71,8 @@ export function KartenSymbol({ card, ziel }: { card: CardId; ziel?: number }) {
       return <BarrikadeSeite className="ev-barrikade" />;
     case 'aussetzen':
       return <AussetzenIcon className="ev-aussetzen" />;
+    case 'klau':
+      return <KlauIcon className="ev-klau" />;
   }
 }
 

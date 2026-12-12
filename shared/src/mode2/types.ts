@@ -43,8 +43,8 @@ export interface Crown {
   value: 1 | 2;
 }
 
-export type CardId = 'tausch' | 'sprung' | 'kronenNeu' | 'krone' | 'spielWahl' | 'zweiVor' | 'barrikade' | 'aussetzen';
-export const CARDS: CardId[] = ['tausch', 'sprung', 'kronenNeu', 'krone', 'spielWahl', 'zweiVor', 'barrikade', 'aussetzen'];
+export type CardId = 'tausch' | 'sprung' | 'kronenNeu' | 'krone' | 'spielWahl' | 'zweiVor' | 'barrikade' | 'aussetzen' | 'klau';
+export const CARDS: CardId[] = ['tausch', 'sprung', 'kronenNeu', 'krone', 'spielWahl', 'zweiVor', 'barrikade', 'aussetzen', 'klau'];
 
 /** Eine Ereigniskarte auf der Hand. Feldersprung: das Zielfeld steht schon beim Ziehen fest. */
 export interface HandKarte {
@@ -61,6 +61,7 @@ export const CARD_TEXT: Record<CardId, { titel: string; text: string }> = {
   zweiVor: { titel: '2 Felder vor', text: 'Du darfst 2 Felder weiter nach vorne gehen.' },
   barrikade: { titel: 'Barrikade', text: 'Stell die Barrikade zwischen zwei Felder. Dort kommt niemand vorbei!' },
   aussetzen: { titel: 'Aussetzen', text: 'Wähle einen Mitspieler: Er muss beim nächsten Mal aussetzen.' },
+  klau: { titel: 'Kronenklau', text: 'Klaue einem Mitspieler eine Krone!' },
 };
 
 export interface MiniWrapper {

@@ -39,7 +39,9 @@ export function BoardGame({ v, send, onExit, onClose }: { v: PlayerView; send: S
     });
   const barrikade = { kw, setKw, bauen };
   // Mitspieler wählen (Tausch, Aussetzen): das Brett bleibt sichtbar, Figur antippen oder aus der Liste wählen
-  const spielerWahl = myTurn && ph.k === 'karte' && ph.stage === 'wahl' && (ph.card === 'tausch' || ph.card === 'aussetzen');
+  const spielerWahl = myTurn && ph.k === 'karte' && ph.stage === 'wahl' && (ph.card === 'tausch' || ph.card === 'aussetzen' || ph.card === 'klau');
+  // beim Kronenklau kommen nur Mitspieler mit Krone in Frage
+  const waehlbar = v.players.filter((p) => p.id !== v.me.id && (ph.k !== 'karte' || ph.card !== 'klau' || p.kronen > 0)).map((p) => p.id);
   const [sel, setSel] = useState<string | null>(null);
   useEffect(() => {
     if (!spielerWahl) setSel(null);
@@ -74,9 +76,9 @@ export function BoardGame({ v, send, onExit, onClose }: { v: PlayerView; send: S
         previews={ph.k === 'richtung' ? ph.options : undefined}
         onPick={picking ? (key) => send({ t: 'act', a: { t: 'direction', key } }) : undefined}
         kantenWahl={bauen ? { ...kw, onField } : undefined}
-        spielerWahl={spielerWahl ? { ids: v.players.filter((p) => p.id !== v.me.id).map((p) => p.id), sel, onPick: setSel } : undefined}
+        spielerWahl={spielerWahl ? { ids: waehlbar, sel, onPick: setSel } : undefined}
       />
-      {spielerWahl && <div className="pick-hint">{ph.k === 'karte' && ph.card === 'aussetzen' ? 'Wer muss aussetzen? Tippe auf eine Figur' : 'Mit wem tauschen? Tippe auf eine Figur'}</div>}
+      {spielerWahl && <div className="pick-hint">{ph.k === 'karte' && ph.card === 'aussetzen' ? 'Wer muss aussetzen? Tippe auf eine Figur' : ph.k === 'karte' && ph.card === 'klau' ? 'Wem klaust du eine Krone? Tippe auf eine Figur' : 'Mit wem tauschen? Tippe auf eine Figur'}</div>}
       {picking && <div className="pick-hint">Tippe auf einen leuchtenden Weg</div>}
       {bauen && <div className="pick-hint">{kw.a === null ? 'Barrikade: Tippe auf ein Feld' : kw.b === null ? 'Jetzt auf ein Nachbarfeld tippen' : 'Hier bauen? Bestätige rechts'}</div>}
     </div>
@@ -84,7 +86,7 @@ export function BoardGame({ v, send, onExit, onClose }: { v: PlayerView; send: S
 
   const side = <Side v={v} send={send} land={land} barrikade={barrikade} wahl={wahl} />;
   // Barrikade, Tausch, Aussetzen: nach dem Aufdecken bleibt das Brett frei sichtbar (wählen bzw. sehen, was passiert)
-  const brettFrei = ph.k === 'karte' && ph.stage !== 'zeigen' && (ph.card === 'barrikade' || ph.card === 'tausch' || ph.card === 'aussetzen');
+  const brettFrei = ph.k === 'karte' && ph.stage !== 'zeigen' && (ph.card === 'barrikade' || ph.card === 'tausch' || ph.card === 'aussetzen' || ph.card === 'klau');
   const karteZeigen = ph.k === 'karteZiehen' || ph.k === 'karteGezogen' || (ph.k === 'karte' && !brettFrei);
 
   return (
@@ -276,30 +278,31 @@ function SpielerWahlPanel({ v, send, wahl }: { v: PlayerView; send: Send; wahl: 
   const left = useLeft(v, ph.k === 'karte' ? ph.until : null);
   if (ph.k !== 'karte') return null;
   const aussetzen = ph.card === 'aussetzen';
+  const klau = ph.card === 'klau';
   const gewaehlt = v.players.find((p) => p.id === wahl.sel);
   const bestaetigen = () => {
     if (!wahl.sel) return;
-    send({ t: 'act', a: aussetzen ? { t: 'aussetzenWahl', target: wahl.sel } : { t: 'tauschWahl', target: wahl.sel } });
+    send({ t: 'act', a: aussetzen ? { t: 'aussetzenWahl', target: wahl.sel } : klau ? { t: 'klauWahl', target: wahl.sel } : { t: 'tauschWahl', target: wahl.sel } });
   };
   return (
     <div className="bk-panel">
       <b>
-        {aussetzen ? 'Wer muss aussetzen?' : ph.feld ? 'Gelbes Feld: Mit wem tauschst du?' : 'Mit wem tauschst du?'}
+        {aussetzen ? 'Wer muss aussetzen?' : klau ? 'Wem klaust du eine Krone?' : ph.feld ? 'Gelbes Feld: Mit wem tauschst du?' : 'Mit wem tauschst du?'}
         {left !== null && <span className="badge" style={{ marginLeft: 6 }}>{left}s</span>}
       </b>
       <div className="choice-list">
-        {v.players.filter((p) => p.id !== v.me.id).map((p) => (
+        {v.players.filter((p) => p.id !== v.me.id && (!klau || p.kronen > 0)).map((p) => (
           <button key={p.id} className={`btn sm block ${wahl.sel === p.id ? 'gold' : ''}`} style={{ justifyContent: 'flex-start' }} onClick={() => wahl.setSel(p.id)}>
-            <Dot color={p.color} /> <span className="grow ellipsis" style={{ textAlign: 'left' }}>{displayName(p)}</span> <span className="small">Feld {p.pos}</span>
+            <Dot color={p.color} /> <span className="grow ellipsis" style={{ textAlign: 'left' }}>{displayName(p)}</span> <span className="small">{klau ? `👑 ${p.kronen}` : `Feld ${p.pos}`}</span>
           </button>
         ))}
       </div>
       {gewaehlt && (
         <button className="btn green sm block" onClick={bestaetigen}>
-          ✔ {aussetzen ? `${gewaehlt.name} setzt aus` : `Mit ${gewaehlt.name} tauschen`}
+          ✔ {aussetzen ? `${gewaehlt.name} setzt aus` : klau ? `Krone von ${gewaehlt.name} klauen` : `Mit ${gewaehlt.name} tauschen`}
         </button>
       )}
-      {!aussetzen && <button className="btn sm ghost block" onClick={() => send({ t: 'act', a: { t: 'tauschWahl', target: null } })}>✋ Nicht tauschen</button>}
+      {!aussetzen && !klau && <button className="btn sm ghost block" onClick={() => send({ t: 'act', a: { t: 'tauschWahl', target: null } })}>✋ Nicht tauschen</button>}
     </div>
   );
 }
@@ -325,7 +328,9 @@ function KartenHand({ v, send }: { v: PlayerView; send: Send }) {
           <div className="panel hk-modal">
             <KarteGross card={karte.card} ziel={karte.ziel} width={Math.round(Math.min(190, window.innerHeight * 0.42))} />
             <div className="stack" style={{ gap: 10 }}>
-              {darf ? (
+              {darf && karte.card === 'klau' && !v.players.some((p) => p.id !== v.me.id && p.kronen > 0) ? (
+                <p className="small center" style={{ margin: 0 }}>Gerade hat niemand eine Krone, die du klauen könntest.</p>
+              ) : darf ? (
                 <button className="btn red big block" onClick={() => { send({ t: 'act', a: { t: 'karteSpielen', id: karte.id } }); setOffen(null); }}>Karte ausspielen</button>
               ) : (
                 <p className="small center" style={{ margin: 0 }}>{myTurn && v.kartenGespielt ? 'Pro Zug darfst du nur eine Karte ausspielen.' : 'Ausspielen kannst du, wenn du dran bist – vor dem Würfeln.'}</p>

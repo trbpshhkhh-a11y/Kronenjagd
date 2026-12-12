@@ -4,7 +4,7 @@ import {
   viewForPlayer, viewForHost, playableGames, startMinigame, canLead, maintainLeader, setConnected, botPlan, solveTask,
   seededRng, GameState, Rng, GETRENNT_UEBERSPRINGEN_MS, makeTeamsHumansFirst, GameError, BOT_NAMEN,
 } from '../src';
-import { chooseKarte, chooseAussetzen } from '../src/mode2/bots';
+import { chooseKarte, chooseAussetzen, chooseKlau } from '../src/mode2/bots';
 
 function lobby(humans: number, bots: number, opts: { screenMode?: boolean; seed?: number } = {}) {
   const s = createGameState('BOTS1', 0, { screenMode: opts.screenMode ?? false });
@@ -204,6 +204,16 @@ describe('Bots im Spiel', () => {
     const ziel = chooseAussetzen(v, 'schwer', rng);
     expect(ziel).not.toBe(bot.id);
     expect(s.players.map((p) => p.id)).toContain(ziel);
+    // Kronenklau nur, wenn jemand Kronen hat – dann beim Spieler mit den meisten
+    s.players.forEach((p) => (p.kronen = 0));
+    bot.hand = [{ id: 'k1', card: 'klau' }, { id: 'k2', card: 'klau' }, { id: 'k3', card: 'klau' }];
+    expect(chooseKarte(viewForPlayer(s, bot.id, t.now)!, 'schwer')).toBeNull();
+    expect(chooseKarte(viewForPlayer(s, bot.id, t.now)!, 'leicht')).toBeNull();
+    const reich = s.players.find((p) => p.id !== bot.id)!;
+    reich.kronen = 3;
+    s.players.find((p) => p.id !== bot.id && p.id !== reich.id)!.kronen = 1;
+    expect(chooseKarte(viewForPlayer(s, bot.id, t.now)!, 'schwer')).toBe('k1');
+    expect(chooseKlau(viewForPlayer(s, bot.id, t.now)!, 'schwer', rng)).toBe(reich.id);
     // ohne Karten: würfeln
     bot.hand = [];
     expect(botPlan(viewForPlayer(s, bot.id, t.now)!, 'schwer')!.sig).toMatch(/^roll-/);

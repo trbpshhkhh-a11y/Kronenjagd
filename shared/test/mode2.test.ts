@@ -427,7 +427,7 @@ describe('Ereigniskarten', () => {
     }
     const seen = p.hand.map((k) => k.card);
     for (let r = 0; r < 3; r++) expect(new Set(seen.slice(r * n, r * n + n)).size).toBe(n);
-    expect(CARDS).toHaveLength(8);
+    expect(CARDS).toHaveLength(9);
   });
   it('Ausspielen nur vor dem Würfeln, nur im eigenen Zug, nur eine Karte pro Zug', () => {
     const { s, rng, t, p } = mitKarte('krone');
@@ -666,6 +666,45 @@ describe('Ereigniskarten', () => {
     // nur einmal
     for (let i = 0; i < 3; i++) endTurn(s, t.now);
     expect(currentPlayer(s)!.id).toBe(next);
+  });
+  it('Kronenklau: einem Mitspieler mit Krone eine Krone wegnehmen, danach würfeln', () => {
+    const { s, rng, t, p } = mitKarte('klau');
+    const [a, b] = s.players.filter((x) => x.id !== p.id);
+    a.kronen = 2;
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
+    expect(s.phase).toMatchObject({ k: 'karte', card: 'klau', stage: 'wahl' });
+    expect(() => playerAction(s, p.id, { t: 'klauWahl', target: b.id }, { rng, now: t.now })).toThrow(/keine Krone/);
+    expect(() => playerAction(s, p.id, { t: 'klauWahl', target: p.id }, { rng, now: t.now })).toThrow(GameError);
+    playerAction(s, p.id, { t: 'klauWahl', target: a.id }, { rng, now: t.now });
+    expect(a.kronen).toBe(1);
+    expect(p.kronen).toBe(1);
+    expect(s.phase).toMatchObject({ stage: 'fertig' });
+    advance(s, rng, t, 3000);
+    wieder(s, p);
+  });
+  it('Kronenklau geht nur, wenn jemand anderes eine Krone hat; Klauen kann den Sieg bringen', () => {
+    const { s, rng, t, p } = mitKarte('klau');
+    expect(() => spielen(s, p, rng, t)).toThrow(/niemand eine Krone/);
+    expect(p.hand.map((k) => k.card)).toEqual(['klau']);
+    expect(s.phase.k).toBe('wuerfeln');
+    const a = s.players.find((x) => x.id !== p.id)!;
+    a.kronen = 3;
+    p.kronen = s.settings.kronenZumSieg - 1;
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500);
+    playerAction(s, p.id, { t: 'klauWahl', target: a.id }, { rng, now: t.now });
+    expect(s.phase).toMatchObject({ k: 'sieg', winner: p.id });
+    expect(a.kronen).toBe(2);
+  });
+  it('Kronenklau: läuft die Zeit ab, wird nichts geklaut', () => {
+    const { s, rng, t, p } = mitKarte('klau');
+    const a = s.players.find((x) => x.id !== p.id)!;
+    a.kronen = 1;
+    spielen(s, p, rng, t);
+    advance(s, rng, t, 3500 + 31000);
+    expect(a.kronen).toBe(1);
+    expect(p.kronen).toBe(0);
   });
   it('Aussetzen: läuft die Zeit ab, muss niemand aussetzen', () => {
     const { s, rng, t, p } = mitKarte('aussetzen');

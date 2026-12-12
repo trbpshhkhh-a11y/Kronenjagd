@@ -33,6 +33,8 @@ export type PlayerAction =
   | { t: 'karteSpielen'; id: string }
   /** Karte „Aussetzen“: wer muss aussetzen? */
   | { t: 'aussetzenWahl'; target: string }
+  /** Karte „Kronenklau“: wem wird eine Krone geklaut? */
+  | { t: 'klauWahl'; target: string }
   | { t: 'ready' }
   | { t: 'mini'; a: MiniAction };
 
@@ -562,6 +564,7 @@ function drawCard(s: GameState, ctx: Ctx) {
 function karteSpielen(s: GameState, p: Player, id: string, ctx: Ctx) {
   const idx = p.hand.findIndex((k) => k.id === id);
   if (idx < 0) throw new GameError('Diese Karte hast du nicht.');
+  if (p.hand[idx].card === 'klau' && !s.players.some((o) => o.id !== p.id && o.kronen > 0)) throw new GameError('Gerade hat niemand eine Krone, die du klauen könntest.');
   const [k] = p.hand.splice(idx, 1);
   s.ausgespieltIm = s.turnNo;
   s.kartenZug = true;
@@ -578,7 +581,7 @@ function resolveCardShown(s: GameState, ctx: Ctx) {
   if (s.phase.k !== 'karte') return;
   const p = currentPlayer(s)!;
   const ph = s.phase;
-  if (ph.card === 'tausch' || ph.card === 'spielWahl' || ph.card === 'aussetzen') {
+  if (ph.card === 'tausch' || ph.card === 'spielWahl' || ph.card === 'aussetzen' || ph.card === 'klau') {
     // Karte gesehen – jetzt wählen (das Brett bleibt dabei sichtbar)
     s.phase = { ...ph, stage: 'wahl', until: ctx.now + 30000 };
     return;
@@ -802,6 +805,17 @@ export function playerAction(s: GameState, pid: string, a: PlayerAction, ctx: Ct
       s.phase = { ...ph, stage: 'fertig', until: ctx.now + 2500, info: label(other) };
       break;
     }
+    case 'klauWahl': {
+      if (ph.k !== 'karte' || ph.card !== 'klau' || ph.stage !== 'wahl') throw new GameError('Jetzt nicht möglich.');
+      requireTurn(s, pid);
+      const other = playerById(s, a.target);
+      if (!other || other.id === pid) throw new GameError('Bitte einen Mitspieler wählen.');
+      if (other.kronen <= 0) throw new GameError(`${other.name} hat keine Krone.`);
+      other.kronen--;
+      if (giveCrownPoints(s, p, 1, `${label(p)} klaut ${label(other)} eine Krone!`)) break;
+      s.phase = { ...ph, stage: 'fertig', until: ctx.now + 2500, info: label(other) };
+      break;
+    }
     case 'barrikade': {
       if (ph.k !== 'karte' || ph.card !== 'barrikade' || ph.stage !== 'wahl') throw new GameError('Jetzt nicht möglich.');
       requireTurn(s, pid);
@@ -1004,6 +1018,9 @@ function tickOnce(s: GameState, ctx: Ctx): boolean {
           startMinigame(s, null, null, ctx);
         } else if (ph.card === 'barrikade') {
           toast(s, 'Zeit abgelaufen – keine Barrikade.', 'info');
+          s.phase = { ...ph, stage: 'fertig', until: ctx.now + 1500, verzichtet: true };
+        } else if (ph.card === 'klau') {
+          toast(s, 'Zeit abgelaufen – keine Krone geklaut.', 'info');
           s.phase = { ...ph, stage: 'fertig', until: ctx.now + 1500, verzichtet: true };
         } else if (ph.card === 'aussetzen') {
           toast(s, 'Zeit abgelaufen – niemand muss aussetzen.', 'info');
