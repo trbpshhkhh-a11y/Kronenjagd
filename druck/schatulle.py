@@ -1,17 +1,18 @@
 """
-Schatullen für „Kronen sammeln“ als 3D-Druckteile (STL), jeweils Unterteil + Steckdeckel:
+Schatulle für „Kronen sammeln“ als 3D-Druckteil (STL): eine Box für alles.
 
-1. Kartenschatulle – für die Ereigniskarten (Blankokarten 63 × 88 mm), mit Griffmulden an den Seiten.
-   Innen 66 × 91 mm, 25 mm hoch: Platz für die 27 Karten, auch in Kartenhüllen, und mehr.
-2. Figurenschatulle – drei Fächer: ein großes für die Spielfiguren, zwei kleinere für Krone,
-   Würfel, Barrikade usw. Innen 120 × 80 mm, 32 mm hoch.
+Grundfläche wie die bisherige Kartenschatulle (70 × 95 mm), dafür höher:
+- untere Lage: 18 mm hohe Stege mit drei Fächern – Würfel, Kronen + Barrikade, Spielfiguren
+- darüber: 15 mm Platz für die Karten (63 × 88 mm). Sie liegen auf den Stegen und auf einem
+  umlaufenden Absatz, damit sie nicht in die Fächer durchhängen.
+- oben: der bereits gedruckte Deckel der Kartenschatulle (unverändert, Datei schatulle_deckel.stl)
 
-Die Deckel haben innen einen umlaufenden Rand, der in das Unterteil gesteckt wird, und oben eine
-eingravierte Krone. Alle Teile liegen in der STL schon richtig zum Drucken (Deckel mit der Oberseite
-nach unten) und brauchen kein Stützmaterial.
+Damit der Deckel klemmt, ist der Innenraum oben nur 0,1 mm größer als der Steckrand des Deckels
+(vorher 0,3 mm). Die Variante „fester“ hat gar keine Luft – für Drucker, bei denen 0,1 mm noch wackelt.
+Unterteil und Deckel drucken ohne Stützmaterial (Deckel liegt schon kopfüber in der Datei).
 
 Benötigt: pip install manifold3d numpy
-Aufruf:   python3 druck/schatullen.py [Ausgabeordner]
+Aufruf:   python3 druck/schatulle.py [Ausgabeordner]
 """
 import struct
 import sys
@@ -21,15 +22,25 @@ from manifold3d import CrossSection, Manifold
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else 'druck'
 
-WAND = 2.0          # Wandstärke
-BODEN = 1.6         # Bodenstärke
+# --- Deckel: exakt wie gedruckt (nicht ändern) ---
+WAND = 2.0          # Wandstärke der alten Kartenschatulle
 ECKE = 4.0          # Radius der äußeren Ecken
 DECKEL = 2.0        # Dicke der Deckelplatte
 RAND_H = 5.0        # Höhe des Steckrands am Deckel
 RAND_W = 1.6        # Stärke des Steckrands
-SPIEL = 0.3         # Luft zwischen Steckrand und Innenwand (je Seite)
-TRENN = 1.6         # Stärke der Trennwände
+SPIEL = 0.3         # Luft der alten Kartenschatulle (bestimmt die Größe des Steckrands)
+ALT_INNEN = (66.0, 91.0)
+AUSSEN = (ALT_INNEN[0] + 2 * WAND, ALT_INNEN[1] + 2 * WAND)  # 70 × 95 mm
 
+# --- neue Schatulle ---
+BODEN = 1.6         # Bodenstärke
+STEG_H = 18.0       # Höhe der Stege (untere Lage)
+KARTEN_H = 15.0     # Platz für die Karten über den Stegen
+AUFLAGE = 3.0       # umlaufender Absatz, auf dem die Karten aufliegen
+TRENN = 1.6         # Stärke der Stege
+OBEN_TIEFE = 26.0   # Tiefe der oberen Fächerreihe (Würfel | Kronen + Barrikade)
+WUERFEL_B = 21.0    # Breite des Würfelfachs
+MULDE_R = 17.0      # Griffmulden an den langen Seiten (zum Herausnehmen der Karten)
 
 def abgerundet(w: float, h: float, r: float) -> CrossSection:
     """Rechteck w × h (mittig) mit runden Ecken (Radius r)."""
@@ -77,26 +88,44 @@ def deckel(iw: float, ih: float) -> Manifold:
     return (platte + rand) - gravur.translate((0, 0, -0.01))
 
 
-def kartenschatulle():
-    iw, ih, tiefe = 66.0, 91.0, 25.0
-    box = unterteil(iw, ih, tiefe)
-    hoehe = tiefe + BODEN
-    # Griffmulden in den beiden langen Seiten (halbrund von oben)
-    mulde = Manifold.cylinder(iw + 4 * WAND + 10, 14, 14, 64, True).rotate((0, 90, 0)).translate((0, 0, hoehe))
-    box = box - mulde
-    return box, deckel(iw, ih)
+
+def steckrand_aussen():
+    """Außenmaß und Eckradius des Steckrands am (schon gedruckten) Deckel"""
+    w, h = ALT_INNEN[0] - 2 * SPIEL, ALT_INNEN[1] - 2 * SPIEL
+    return w, h, ECKE - WAND - SPIEL
 
 
-def figurenschatulle():
-    iw, ih, tiefe = 120.0, 80.0, 32.0
-    box = unterteil(iw, ih, tiefe)
-    # Trennwände: ein großes Fach (links) und zwei kleine (rechts), niedriger als der Deckelrand
-    th = tiefe - RAND_H - 1.0
-    x_trenn = -iw / 2 + 74
-    laengs = Manifold.cube((TRENN, ih, th)).translate((x_trenn, -ih / 2, BODEN - 0.01))
-    quer = Manifold.cube((iw / 2 - x_trenn, TRENN, th)).translate((x_trenn, -TRENN / 2, BODEN - 0.01))
-    box = box + laengs + quer
-    return box, deckel(iw, ih)
+def schatulle(luft: float) -> Manifold:
+    """Unterteil; `luft` = Spiel je Seite zwischen Steckrand des Deckels und Innenwand."""
+    rw, rh, rr = steckrand_aussen()
+    iw, ih, ir = rw + 2 * luft, rh + 2 * luft, rr + luft
+    hoehe = BODEN + STEG_H + KARTEN_H + RAND_H
+    box = Manifold.extrude(abgerundet(*AUSSEN, ECKE), hoehe)
+    # obere Lage (Karten + Steckrand des Deckels)
+    box = box - Manifold.extrude(abgerundet(iw, ih, ir), KARTEN_H + RAND_H + 1).translate((0, 0, BODEN + STEG_H))
+    # untere Lage: etwas schmaler (Absatz, auf dem die Karten aufliegen)
+    uw, uh = iw - 2 * AUFLAGE, ih - 2 * AUFLAGE
+    box = box - Manifold.extrude(abgerundet(uw, uh, 1.5), STEG_H + 0.02).translate((0, 0, BODEN))
+    # Stege: Querwand, darüber zwei Fächer (Würfel | Kronen + Barrikade), darunter die Spielfiguren
+    y_quer = uh / 2 - OBEN_TIEFE - TRENN
+    quer = Manifold.cube((uw + 1, TRENN, STEG_H)).translate((-uw / 2 - 0.5, y_quer, BODEN - 0.01))
+    x_laengs = -uw / 2 + WUERFEL_B
+    laengs = Manifold.cube((TRENN, OBEN_TIEFE + 1, STEG_H)).translate((x_laengs, y_quer + TRENN - 0.5, BODEN - 0.01))
+    box = box + quer + laengs
+    # Griffmulden in den langen Seiten (nur in der Kartenlage)
+    mulde = Manifold.cylinder(AUSSEN[0] + 20, MULDE_R, MULDE_R, 72, True).rotate((0, 90, 0)).translate((0, 0, hoehe))
+    return box - mulde
+
+
+def faecher():
+    """Innenmaße der Fächer (für die Beschreibung)"""
+    rw, rh, _ = steckrand_aussen()
+    uw, uh = rw + 0.2 - 2 * AUFLAGE, rh + 0.2 - 2 * AUFLAGE
+    return {
+        'Würfel': (WUERFEL_B, OBEN_TIEFE),
+        'Kronen + Barrikade': (uw - WUERFEL_B - TRENN, OBEN_TIEFE),
+        'Spielfiguren': (uw, uh - OBEN_TIEFE - TRENN),
+    }
 
 
 def stl_schreiben(m: Manifold, pfad: str, titel: str):
@@ -116,16 +145,16 @@ def stl_schreiben(m: Manifold, pfad: str, titel: str):
 
 if __name__ == '__main__':
     teile = {
-        'kartenschatulle_unterteil': None, 'kartenschatulle_deckel': None,
-        'figurenschatulle_unterteil': None, 'figurenschatulle_deckel': None,
+        'schatulle_unterteil': schatulle(0.1),
+        'schatulle_unterteil_fester': schatulle(0.0),
+        'schatulle_deckel': deckel(*ALT_INNEN),
     }
-    teile['kartenschatulle_unterteil'], teile['kartenschatulle_deckel'] = kartenschatulle()
-    teile['figurenschatulle_unterteil'], teile['figurenschatulle_deckel'] = figurenschatulle()
     for name, m in teile.items():
         assert m.status().name == 'NoError', (name, m.status())
         bb = m.bounding_box()
-        # flach auf z = 0 legen
         m = m.translate((0, 0, -bb[2]))
         stl_schreiben(m, f'{OUT}/{name}.stl', f'Kronen sammeln - {name}')
         print(f'{name}.stl: {bb[3]-bb[0]:.1f} × {bb[4]-bb[1]:.1f} × {bb[5]-bb[2]:.1f} mm, {m.num_tri()} Dreiecke, '
               f'Volumen {m.volume() / 1000:.1f} cm³, Genus {m.genus()}')
+    for k, (w, h) in faecher().items():
+        print(f'Fach {k}: {w:.1f} × {h:.1f} mm, {STEG_H:.0f} mm tief')
